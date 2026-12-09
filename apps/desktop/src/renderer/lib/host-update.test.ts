@@ -25,7 +25,7 @@ test('the Codync row offers a newer release, says it is current, or makes no cla
   assert.deepEqual(line('2.29.0', available),
     { version: '2.28.0', detail: ['Version 2.29.0 is available.'], warns: false, accessory: { kind: 'button', title: 'Update' } })
   assert.deepEqual(line('2.29.0', { kind: 'unavailable' }).detail,
-    ['Version 2.29.0 is available.', 'Open Nimbus on that Mac and choose Check for Updates.'])
+    ['Version 2.29.0 is available.', 'Update Nimbus on that computer.'])
   assert.deepEqual(line('2.29.0', { kind: 'updating' }).accessory, { kind: 'updating' })
 })
 
@@ -83,7 +83,7 @@ test('the Chinese notice names which side has to update', (t) => {
 test('how to update a computer this app cannot update is in the app language', (t) => {
   testLanguage(t, 'zh-Hans')
   assert.equal(updateNeededText.how('linux'), '请在那台电脑上运行 codync-host update。')
-  assert.equal(updateNeededText.how('macos'), '请在那台 Mac 上打开 Nimbus，选择 Check for Updates。')
+  assert.equal(updateNeededText.how('macos'), '请在那台电脑上更新 Nimbus。')
   assert.equal(updateNeededText.how('windows'), '请在那台电脑上更新 Nimbus。')
   assert.equal(updateNeededText.how('linux', true), 'Nimbus Cloud 会在它下次休眠前更新它。')
 })

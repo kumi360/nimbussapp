@@ -52,7 +52,7 @@ function Start({ model }: { model: BotImport }) {
   return (
     <CardForm>
       <CardSection title="How it works" footer="Chats aren’t copied: the export keeps what matters in them as memories. Exports other apps make from Grok Bot work too.">
-        <RowLabel label="1. Add the Codync export skill to an agent in Grok Bot" detail="Copy it, then paste it as a new skill or into the agent’s instructions." />
+        <RowLabel label={tr('1. Add the Codync export skill to an agent in Grok Bot')} detail="Copy it, then paste it as a new skill or into the agent’s instructions." />
         <RowLabel label={`2. ${tr(`Send it: “Export my agents for Codync”`)}`} detail="It saves one .zip file to Downloads." />
         <RowLabel label="3. Choose that file here" detail="Read on this computer; nothing is uploaded." />
       </CardSection>

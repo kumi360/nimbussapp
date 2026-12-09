@@ -78,7 +78,7 @@ function versionRefusal(wire: Record<string, unknown>): VersionRefusal {
 }
 
 /** A handshake the computer turned down for a version. */
-const versionRefused = (versionRefusal: VersionRefusal): ChannelError => ({ status: 426, message: 'Update Codync to keep using this computer.', versionRefusal })
+const versionRefused = (versionRefusal: VersionRefusal): ChannelError => ({ status: 426, message: 'Update Nimbus to keep using this computer.', versionRefusal })
 
 export class RelayChannel {
   /** `offline`, `waking`: the relay says the computer isn't connected (`RelayPresence`). */

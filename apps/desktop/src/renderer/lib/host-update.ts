@@ -51,7 +51,6 @@ export const updateNeededText = {
   /** How to update Codync on a computer this app can't update; `cloud`: a Codync Cloud computer, which updates by itself. */
   how(os: string | null | undefined, cloud = false) {
     return cloud ? trNow('Codync Cloud updates it before it next sleeps.')
-      : os === 'macos' ? trNow('Open Codync on that Mac and choose Check for Updates.')
       : os === 'linux' ? trNow('Run codync-host update there.')
       : trNow('Update Codync on that computer.')
   },

@@ -210,6 +210,20 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('app:launchAtLogin', () => launchAtLogin())
   ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => setLaunchAtLogin(on))
   ipcMain.handle('app:resetAllData', async () => {
+    const { rm } = await import('node:fs/promises')
+    const { homedir } = await import('node:os')
+    const { assertSafeResetTargets } = await import('../shared/environment')
+    const { identity } = await import('./environment')
+    const { dataDir } = await import('./host-controller')
+    // Verify the exact directories before unclaiming, revoking devices, signing out, or uninstalling the host.
+    const { userData, hostData } = assertSafeResetTargets({
+      environment: identity.environment,
+      isPackaged: app.isPackaged,
+      userData: app.getPath('userData'),
+      hostData: dataDir,
+      appData: app.getPath('appData'),
+      homeDir: homedir(),
+    })
     // Tell paired devices first: connected ones see "No access" at once, and the account drops
     // this computer instead of keeping an unreachable older copy of it.
     await host.call('unclaim', {}, 30_000).catch((error: unknown) => console.error('reset: could not unclaim this computer', error))
@@ -219,25 +233,6 @@ function registerIPC(tray: Tray) {
     if (!(await host.uninstall())) throw new Error('The host could not be safely uninstalled. Data was preserved.')
     // Nimbus Screen is a login item of its own, which deleting the data leaves behind.
     setScreenAgent(false)
-    const { rm } = await import('node:fs/promises')
-    const { homedir } = await import('node:os')
-    const { resolve } = await import('node:path')
-    const { dataDir } = await import('./host-controller')
-    const userData = resolve(app.getPath('userData'))
-    const hostData = resolve(dataDir)
-    const protectedDirs = new Set([
-      resolve(app.getPath('appData')),
-      resolve(app.getPath('appData'), 'Nimbus'),
-      resolve(app.getPath('appData'), 'Nimbus Next'),
-      resolve(app.getPath('appData'), 'OpenBot'),
-      resolve(app.getPath('appData'), 'OpenBot Dev'),
-      resolve(homedir()),
-      resolve(homedir(), '.nimbus'),
-      resolve(homedir(), '.nimbus-h1-devkey'),
-    ])
-    if (protectedDirs.has(userData) || protectedDirs.has(hostData)) {
-      throw new Error('Refused to delete a protected legacy data directory.')
-    }
     await rm(hostData, { recursive: true, force: true })
     await rm(userData, { recursive: true, force: true })
     app.relaunch()

@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import { environmentProfile, hostEnvironmentError } from '../environment.ts'
 import { loadMainModule, settle } from './main-module.ts'
 
-export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platform?: string; devPort?: string; installed?: boolean; missingBinary?: boolean; restartMarker?: boolean } = {}) {
+export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platform?: string; isPackaged?: boolean; devPort?: string; codyncHome?: string; installed?: boolean; missingBinary?: boolean; restartMarker?: boolean } = {}) {
   const identity = environmentProfile(options.environment ?? 'main')
   const platform = options.platform ?? 'darwin'
   const binary = platform === 'win32' ? '/bundle/codync-host.exe' : platform === 'linux' ? '/home/test/.local/bin/codync-host' : '/bundle/codync-host'
@@ -61,13 +61,19 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
         callback(status ? { code: status } : null, '', status ? 'service command failed' : '')
       },
     },
-    electron: { app: { isPackaged: true, getPath: () => '/prefs' } },
+    electron: { app: { isPackaged: options.isPackaged ?? !options.devPort, getPath: () => '/prefs' } },
     './environment': { identity },
     '../shared/environment': { hostEnvironmentError },
     './screen': { unregisterScreenAgent: () => { order.push('unregisterScreen') } },
   }, {
     __dirname: '/app/out/main',
-    process: { env: options.devPort ? { CODYNC_PORT: options.devPort } : {}, resourcesPath: '/bundle' },
+    process: {
+      env: {
+        ...(options.devPort ? { CODYNC_PORT: options.devPort } : {}),
+        ...(options.codyncHome ? { CODYNC_HOME: options.codyncHome } : {}),
+      },
+      resourcesPath: '/bundle',
+    },
     setTimeout: (callback: () => void, ms: number) => { const id = ++timerId; timers.set(id, { callback, ms }); return id },
     clearTimeout: (id: number) => timers.delete(id),
     fetch: async (url: string) => {
@@ -85,5 +91,5 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     }
     await settle()
   }
-  return { host, prefs: module.prefs, persisted, calls, order, fetched, behavior, tick }
+  return { host, prefs: module.prefs, port: module.port, dataDir: module.dataDir, devPort: module.devPort, persisted, calls, order, fetched, behavior, tick }
 }

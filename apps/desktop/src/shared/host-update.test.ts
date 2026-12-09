@@ -166,3 +166,10 @@ test('development service installs on its own port', async () => {
   await installing
   assert.equal(f.host.state.kind, 'running')
 })
+
+test('packaged builds ignore CODYNC_PORT and CODYNC_HOME overrides', () => {
+  const f = hostUpdateFixture({ environment: 'main', isPackaged: true, devPort: '19999', codyncHome: '/tmp/legacy-nimbus' })
+  assert.equal(f.devPort, null)
+  assert.equal(f.port, 19422)
+  assert.equal(f.dataDir, '/home/test/.nimbus-host')
+})

@@ -14,7 +14,7 @@ export function validate(p: SSHProfile): string | null {
   if (p.user !== null && !/^[A-Za-z_][A-Za-z0-9._-]*$/.test(p.user)) return "That user name isn't valid."
   const inRange = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535
   if (p.port !== null && !inRange(p.port)) return 'The SSH port must be between 1 and 65535.'
-  if (!inRange(p.remotePort)) return 'The Codync port must be between 1 and 65535.'
+  if (!inRange(p.remotePort)) return 'The Nimbus port must be between 1 and 65535.'
   if (p.identityFile !== null) {
     let ok = false
     try {

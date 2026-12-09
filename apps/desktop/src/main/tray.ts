@@ -198,10 +198,15 @@ export class Tray {
     const action = updateAction(u)
     const items: Electron.MenuItemConstructorOptions[] = [
       { label: this.tr(action.label), enabled: action.enabled, click: () => updates.check() },
-      { label: this.tr('Automatically check for updates'), type: 'checkbox', checked: u.autoCheck, enabled: u.supported, click: () => updates.emit('setAutoCheck', !u.autoCheck) },
-      { label: this.tr('Automatically download and install'), type: 'checkbox', checked: u.autoDownload, enabled: u.supported, click: () => updates.emit('setAutoDownload', !u.autoDownload) },
     ]
-    if (!u.supported) items.push({ label: 'Automatic updates are disabled in this build.', enabled: false })
+    if (u.supported) {
+      items.push(
+        { label: this.tr('Automatically check for updates'), type: 'checkbox', checked: u.autoCheck, click: () => updates.emit('setAutoCheck', !u.autoCheck) },
+        { label: this.tr('Automatically download and install'), type: 'checkbox', checked: u.autoDownload, click: () => updates.emit('setAutoDownload', !u.autoDownload) },
+      )
+    } else {
+      items.push({ label: 'Automatic updates are disabled in this build.', enabled: false })
+    }
     items.push({ label: this.tr('Version {version}').replaceAll('{version}', app.getVersion()), enabled: false })
     if (u.lastCheck) items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', new Date(u.lastCheck).toLocaleString()), enabled: false })
     if (u.error) {

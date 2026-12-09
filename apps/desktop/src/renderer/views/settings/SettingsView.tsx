@@ -314,12 +314,16 @@ function UpdateSettings() {
                 </div>,
               ]
             : []),
-          <Switch key="check" on={updates.autoCheck} onChange={(on) => window.codync.updates.setAutoCheck(on)} disabled={!updates.supported}>
-            Automatically check for updates
-          </Switch>,
-          <Switch key="download" on={updates.autoDownload} onChange={(on) => window.codync.updates.setAutoDownload(on)} disabled={!updates.supported}>
-            Automatically download and install
-          </Switch>,
+          ...(updates.supported
+            ? [
+                <Switch key="check" on={updates.autoCheck} onChange={(on) => window.codync.updates.setAutoCheck(on)}>
+                  Automatically check for updates
+                </Switch>,
+                <Switch key="download" on={updates.autoDownload} onChange={(on) => window.codync.updates.setAutoDownload(on)}>
+                  Automatically download and install
+                </Switch>,
+              ]
+            : []),
           ...(updates.error
             ? [
                 <div key="error" className="settings-row settings-appear">
