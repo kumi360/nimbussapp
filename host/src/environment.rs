@@ -26,39 +26,47 @@ impl Environment {
 
     pub const fn port(self) -> u16 {
         match self {
-            Self::Main => 19222,
-            Self::Dev => 19223,
+            Self::Main => 19422,
+            Self::Dev => 19423,
         }
     }
 
     pub const fn data_folder(self) -> &'static str {
         match self {
-            Self::Main => ".codync",
-            Self::Dev => ".codync-dev",
+            Self::Main => ".nimbus-host",
+            Self::Dev => ".nimbus-host-dev",
         }
     }
 
     #[cfg(any(unix, test))]
     pub const fn service_label(self) -> &'static str {
         match self {
-            Self::Main => "com.pokai.codync.host",
-            Self::Dev => "com.pokai.codync.dev.host",
+            Self::Main => "app.nimbus.mac.host",
+            Self::Dev => "app.nimbus.mac.dev.host",
+        }
+    }
+
+    #[cfg(any(unix, test))]
+    pub const fn update_label(self) -> &'static str {
+        match self {
+            Self::Main => "app.nimbus.mac.update",
+            Self::Dev => "app.nimbus.mac.dev.update",
         }
     }
 
     #[cfg(any(unix, test))]
     pub const fn systemd_unit(self) -> &'static str {
         match self {
-            Self::Main => "codync-host.service",
-            Self::Dev => "codync-dev-host.service",
+            Self::Main => "nimbus-host.service",
+            Self::Dev => "nimbus-dev-host.service",
         }
     }
 
     #[cfg(any(windows, test))]
     pub const fn windows_value(self) -> &'static str {
         match self {
-            Self::Main => "CodyncHost",
-            Self::Dev => "CodyncDevHost",
+            Self::Main => "NimbusHost",
+            Self::Dev => "NimbusDevHost",
         }
     }
 
@@ -72,8 +80,7 @@ impl Environment {
 
     pub const fn cloud_url(self) -> &'static str {
         match self {
-            Self::Main => "https://api.codync.dev",
-            Self::Dev => "https://dev-api.codync.dev",
+            Self::Main | Self::Dev => "",
         }
     }
 
@@ -88,17 +95,14 @@ impl Environment {
 
     pub const fn url_scheme(self) -> &'static str {
         match self {
-            Self::Main => "codync",
-            Self::Dev => "codync-dev",
+            Self::Main => "nimbus",
+            Self::Dev => "nimbus-dev",
         }
     }
 
     pub fn require_release_updates(self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self == Self::Main,
-            "Codync Dev does not install production updates; rebuild the development app"
-        );
-        Ok(())
+        let _ = self;
+        anyhow::bail!("Self-updates are disabled in Nimbus")
     }
 }
 
@@ -108,25 +112,29 @@ mod tests {
 
     #[test]
     fn development_cannot_replace_production_resources() {
-        assert_eq!(Main.port(), 19222);
-        assert_eq!(Main.data_folder(), ".codync");
-        assert_eq!(Main.service_label(), "com.pokai.codync.host");
-        assert_eq!(Main.systemd_unit(), "codync-host.service");
-        assert_eq!(Main.windows_value(), "CodyncHost");
+        assert_eq!(Main.port(), 19422);
+        assert_eq!(Main.data_folder(), ".nimbus-host");
+        assert_eq!(Main.service_label(), "app.nimbus.mac.host");
+        assert_eq!(Main.update_label(), "app.nimbus.mac.update");
+        assert_eq!(Main.systemd_unit(), "nimbus-host.service");
+        assert_eq!(Main.windows_value(), "NimbusHost");
         assert_eq!(Main.supervisor(), "codync-hostw.exe");
+        assert_eq!(Main.url_scheme(), "nimbus");
+        assert_eq!(Main.cloud_url(), "");
+        assert_eq!(Dev.cloud_url(), "");
         assert_ne!(Main.port(), Dev.port());
         for (main, dev) in [
             (Main.data_folder(), Dev.data_folder()),
             (Main.service_label(), Dev.service_label()),
+            (Main.update_label(), Dev.update_label()),
             (Main.systemd_unit(), Dev.systemd_unit()),
             (Main.windows_value(), Dev.windows_value()),
             (Main.supervisor(), Dev.supervisor()),
-            (Main.cloud_url(), Dev.cloud_url()),
             (Main.url_scheme(), Dev.url_scheme()),
         ] {
             assert_ne!(main, dev);
         }
         assert!(Dev.require_release_updates().is_err());
-        assert!(Main.require_release_updates().is_ok());
+        assert!(Main.require_release_updates().is_err());
     }
 }

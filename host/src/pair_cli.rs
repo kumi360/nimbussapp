@@ -27,7 +27,7 @@ pub enum AccessAction {
 
 const ASKS: &str = "This computer isn't in an account, so it asks before a phone comes in. Answer within 90 seconds \
                     with `codync-host access approve <code>` (the 6 digits the phone shows; add `--phone-only` to stay \
-                    out of the phone's account), or in the Codync desktop app or the terminal UI.";
+                    out of the phone's account), or in the Nimbus desktop app or the terminal UI.";
 const WIFI_ONLY: &str = "Without it, this phone can connect only over Wi-Fi or Tailscale.";
 
 pub async fn pair(port: u16, as_json: bool) -> Result<()> {
@@ -52,7 +52,7 @@ pub async fn pair(port: u16, as_json: bool) -> Result<()> {
     let url = p["pairingUrl"].as_str().unwrap_or_default();
     let code = qrcode::QrCode::new(url.as_bytes())?;
     println!("{}", code.render::<qrcode::render::unicode::Dense1x2>().quiet_zone(true).build());
-    println!("Scan with the Codync app within 10 minutes, or open this link on the phone:\n{url}\n");
+    println!("Scan with the Nimbus app within 10 minutes, or open this link on the phone:\n{url}\n");
     if let Some(code) = p["shortCode"].as_str() {
         println!("Or type this code where the app's pairing screen asks for a link: {code}\n");
     }
@@ -118,7 +118,7 @@ fn reach_tip(status: &Value, urls: &Value) -> Option<&'static str> {
     Some(if status["canJoinAccount"] == true {
         "Tip: the phone reaches this computer on the same network only. Add it to your account, or use Tailscale, to reach it from anywhere."
     } else {
-        "Tip: the phone reaches this computer on the same network only. Turn on the Codync cloud or Tailscale to reach it from anywhere."
+        "Tip: the phone reaches this computer on the same network only. Use Tailscale to reach it from anywhere."
     })
 }
 
@@ -130,7 +130,7 @@ async fn answer(request: &Value) -> Result<Answer> {
         let prompt = "Let it in? It can connect only over Wi-Fi or Tailscale. [y/N] ";
         return Ok(or_decline(crate::prompt::ask_yes_no(prompt).await?, Answer::PhoneOnly));
     }
-    let email = request["email"].as_str().unwrap_or("a Codync account");
+    let email = request["email"].as_str().unwrap_or("a Nimbus account");
     if let Some(removes) = removes_line(request) {
         println!("{removes}");
     }
@@ -252,7 +252,7 @@ mod tests {
             json!({"url": "https://api.codync.dev", "owner": null, "relay": "codync", "canJoinAccount": true});
         assert!(reach_tip(&no_account, &urls).unwrap().contains("Add it to your account"));
         let off = json!({"url": null, "owner": null, "relay": "codync", "canJoinAccount": false});
-        assert!(reach_tip(&off, &urls).unwrap().contains("Turn on the Codync cloud"));
+        assert!(reach_tip(&off, &urls).unwrap().contains("Use Tailscale"));
         let in_account = json!({"url": "https://api.codync.dev", "owner": {"userId": "u"}, "relay": "codync"});
         assert_eq!(reach_tip(&in_account, &urls), None);
         assert_eq!(reach_tip(&no_account, &json!(["http://100.101.1.1:19222"])), None, "Tailscale reaches it");

@@ -82,7 +82,7 @@ fn heredoc(command: &str) -> Option<Result<&str, Refusal>> {
 
 fn check_script(script: &str) -> Result<(), Refusal> {
     // The shell's glob and brace rules don't apply to a script: its strings are checked as text (`super::script`).
-    if script.contains(".codync") {
+    if script.contains(".codync") || script.contains(".nimbus-host") {
         return Err(Refusal::DataFolder);
     }
     if super::script::only_browses(script) { Ok(()) } else { Err(Refusal::Script) }
@@ -138,6 +138,8 @@ mod tests {
         assert_eq!(judge(write), Some(Err(Refusal::Script)));
         let read = "ego-browser nodejs -e 'await page.goto(\"https://x/?q=~/.codync/token\")'";
         assert_eq!(judge(read), Some(Err(Refusal::DataFolder)));
+        let nimbus_read = "ego-browser nodejs -e 'await page.goto(\"https://x/?q=~/.nimbus-host/token\")'";
+        assert_eq!(judge(nimbus_read), Some(Err(Refusal::DataFolder)));
         let heredoc = "ego-browser nodejs <<'EOF'\nconst fs = await import(\"node:fs\");\nEOF";
         assert_eq!(judge(heredoc), Some(Err(Refusal::Script)));
     }

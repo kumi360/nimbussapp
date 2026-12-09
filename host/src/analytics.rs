@@ -55,9 +55,6 @@ const KV_ENV: &str = "analytics_env";
 /// The account the install id was merged into. An id merges into one account and a second is
 /// refused, so a later account on this computer starts its own profile.
 const KV_IDENTIFIED: &str = "analytics_identified";
-/// Write-only project token: safe to ship in public builds.
-const TOKEN: &str = "phc_rQHvxdSFKnMquPfMjmiMhXhM4tqJ5qCYsWuVEoFxCCWX";
-const BATCH_URL: &str = "https://us.i.posthog.com/batch/";
 const FLUSH_EVERY: Duration = Duration::from_secs(30);
 /// Unsent events kept while offline; the oldest go first.
 const MAX_PENDING: usize = 500;
@@ -328,7 +325,7 @@ impl Analytics {
         }
         let built = if option_env!("CODYNC_ENV") == Some("main") { "main" } else { "dev" };
         let env = if store.kv_get(KV_ENV).as_deref() == Some("dev") { "dev" } else { built };
-        let enabled = store.kv_get(KV_ENABLED).as_deref() != Some("0");
+        let enabled = store.kv_get(KV_ENABLED).as_deref() == Some("1");
         let (tx, rx) = mpsc::unbounded_channel();
         Self {
             enabled: Mutex::new(enabled),
@@ -471,25 +468,9 @@ pub async fn flush_now(hub: &Hub) {
     }
 }
 
-async fn send(batch: &[Value]) -> bool {
-    // Debug builds (`cargo test`, `cargo run`) are throwaway hosts: each e2e test's fresh
-    // home would count as a new user, and one built with `CODYNC_ENV=main` lands in production.
-    if cfg!(debug_assertions) {
-        return true;
-    }
-    let body = json!({"api_key": TOKEN, "batch": batch});
-    match crate::http().post(BATCH_URL).json(&body).timeout(Duration::from_secs(15)).send().await {
-        Ok(r) if r.status().is_success() => true,
-        Ok(r) => {
-            tracing::debug!(status = %r.status(), "analytics batch refused");
-            // Refused for good (bad payload): retrying would only repeat it.
-            r.status().is_client_error()
-        }
-        Err(e) => {
-            tracing::debug!(error = format!("{e:#}"), "analytics batch not sent");
-            false
-        }
-    }
+async fn send(_batch: &[Value]) -> bool {
+    // Nimbus C1 disables outbound PostHog analytics; never post to PostHog.
+    true
 }
 
 #[cfg(test)]
@@ -503,6 +484,7 @@ pub(crate) mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "h".into(), identity, "t".into(), 0);
+        hub.analytics.set_enabled(&hub.store, true).unwrap();
         report(&hub);
         let sent = drained(&hub);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -521,13 +503,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn on_until_the_owner_turns_it_off() {
+    fn off_by_default_until_the_owner_turns_it_on() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        assert!(Analytics::load(&store).state());
-        Analytics::load(&store).set_enabled(&store, false).unwrap();
-        assert!(!Analytics::load(&store).state(), "an off stays off");
-        save_choice(&store, true).unwrap();
-        assert!(Analytics::load(&store).state(), "a choice saved before the host starts counts");
+        assert!(!Analytics::load(&store).state(), "analytics must default to off in Nimbus");
+        Analytics::load(&store).set_enabled(&store, true).unwrap();
+        assert!(Analytics::load(&store).state(), "an explicit opt-in stays on");
+        save_choice(&store, false).unwrap();
+        assert!(!Analytics::load(&store).state(), "a choice saved before the host starts counts");
     }
 
     #[test]
@@ -553,6 +535,7 @@ pub(crate) mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "h".into(), identity, "t".into(), 0);
+        hub.analytics.set_enabled(&hub.store, true).unwrap();
 
         for user in ["user_1", "user_2"] {
             update_status(&hub, |s| s.owner = Some(Owner { user_id: user.into(), email: None }));

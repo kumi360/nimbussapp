@@ -33,7 +33,7 @@ impl Default for Config {
 }
 
 const fn on() -> bool {
-    true
+    false
 }
 
 /// A release build of a standalone binary that the installed service runs: the hosts that
@@ -114,9 +114,7 @@ pub fn latest_version() -> Option<String> {
 /// at login, GitHub unreachable) is tried again sooner, from a minute up to every 30 minutes. Release builds
 /// on platforms with releases only: a development host never offers one.
 pub async fn release_watch() {
-    if crate::environment::Environment::current() != crate::environment::Environment::Main
-        || release::platform().is_err()
-    {
+    if crate::environment::Environment::current().require_release_updates().is_err() || release::platform().is_err() {
         return;
     }
     let mut retry = Duration::from_mins(1);
@@ -335,7 +333,8 @@ fn spawn_job(executable: &Path, args: &[String]) -> Result<()> {
     if !cfg!(target_os = "linux") {
         // submit jobs do not restart on exit. Remove only a completed old job;
         // an active worker holds update.lock, acquired by our caller above.
-        let _ = std::process::Command::new("launchctl").args(["remove", "com.pokai.codync.update"]).output();
+        let label = crate::environment::Environment::current().update_label();
+        let _ = std::process::Command::new("launchctl").args(["remove", label]).output();
     }
     let output = job_command(executable, args).output().context("launching the independent host updater")?;
     ensure!(output.status.success(), "could not launch updater: {}", String::from_utf8_lossy(&output.stderr).trim());
@@ -353,15 +352,16 @@ fn job_command(executable: &Path, args: &[String]) -> std::process::Command {
     if cfg!(target_os = "linux") {
         command = std::process::Command::new("systemd-run");
         command
-            .args(["--user", "--collect", "--unit=codync-host-update", "--property=Type=exec"])
+            .args(["--user", "--collect", "--unit=nimbus-host-update", "--property=Type=exec"])
             .args(env.iter().map(|e| format!("--setenv={e}")))
             .arg("--")
             .arg(executable)
             .args(args);
     } else {
+        let label = crate::environment::Environment::current().update_label();
         command = std::process::Command::new("launchctl");
         command
-            .args(["submit", "-l", "com.pokai.codync.update", "-o"])
+            .args(["submit", "-l", label, "-o"])
             .arg(service::data_dir().join("update.log"))
             .arg("-e")
             .arg(service::data_dir().join("update.log"))
@@ -375,7 +375,7 @@ fn job_command(executable: &Path, args: &[String]) -> std::process::Command {
 
 /// Checks for a release now and installs it in the background (the cloud refused this version).
 pub fn update_soon(port: u16) {
-    if crate::environment::Environment::current() == crate::environment::Environment::Main {
+    if crate::environment::Environment::current().require_release_updates().is_ok() {
         tokio::spawn(install_available(port));
     }
 }
@@ -395,7 +395,7 @@ async fn install_available(port: u16) {
 }
 
 pub async fn automatic_loop(hub: Arc<Hub>) {
-    if crate::environment::Environment::current() != crate::environment::Environment::Main {
+    if crate::environment::Environment::current().require_release_updates().is_err() {
         return;
     }
     let mut last_check = None;

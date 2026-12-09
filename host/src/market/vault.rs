@@ -17,8 +17,8 @@ use zeroize::Zeroizing;
 
 const PREFIX: &str = "vault:v1:";
 const SERVICE: &str = match Environment::current() {
-    Environment::Main => "dev.codync.credentials",
-    Environment::Dev => "dev.codync.development.credentials",
+    Environment::Main => "app.nimbus.credentials",
+    Environment::Dev => "app.nimbus.development.credentials",
 };
 
 /// How long an unlock prompt (Keychain, Secret Service) may wait for an answer.

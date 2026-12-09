@@ -75,11 +75,7 @@ pub fn http() -> &'static reqwest::Client {
 }
 
 #[derive(Parser)]
-#[command(
-    name = "codync-host",
-    version,
-    about = "Codync host: runs your coding-agent bots and serves the Codync phone app"
-)]
+#[command(name = "codync-host", version, about = "Nimbus host: runs your coding-agent bots and serves the Nimbus apps")]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Sub>,
@@ -466,7 +462,7 @@ async fn host_main() -> Result<()> {
                 }
             }
             service::install(port)?;
-            println!("Codync host installed and started on port {port}. Run `codync-host pair` to connect your phone.");
+            println!("Nimbus host installed and started on port {port}. Run `codync-host pair` to connect your phone.");
             Ok(())
         }
         Sub::Compat => {
@@ -509,20 +505,19 @@ async fn host_main() -> Result<()> {
         }
         Sub::Stop => {
             tokio::task::spawn_blocking(service::stop).await??;
-            println!("Codync host stopped.");
+            println!("Nimbus host stopped.");
             Ok(())
         }
         Sub::Uninstall => {
             service::uninstall();
             // The service stopped leaves a running turn to its agent's shim: nothing comes back for it.
             agent::shim::stop_all().await;
-            if environment::Environment::current() == environment::Environment::Main
-                && let Some(home) = dirs::home_dir()
-                && let Err(e) = service::restore_statusline(&home.join(".claude/settings.json"))
+            if let Some(settings) = statusline_settings()
+                && let Err(e) = service::restore_statusline(&settings)
             {
                 eprintln!("Couldn't restore Claude Code's status line: {e:#}");
             }
-            println!("Codync host service removed. Data is kept in {}", service::data_dir().display());
+            println!("Nimbus host service removed. Data is kept in {}", service::data_dir().display());
             Ok(())
         }
         Sub::Status { port } => {
@@ -718,14 +713,9 @@ async fn info(port: u16, as_json: bool) -> Result<()> {
     Ok(())
 }
 
-/// Claude Code's settings, when its status line reports usage to this host: production on Unix.
-/// Windows: the shell Claude Code runs status lines in varies (Git Bash, PowerShell), so the
-/// line stays the user's; usage still comes from `claude -p /usage` and ACP.
+/// Disabled in Nimbus C1 so the host never touches `~/.claude/settings.json`.
 fn statusline_settings() -> Option<std::path::PathBuf> {
-    (cfg!(unix) && environment::Environment::current() == environment::Environment::Main)
-        .then(dirs::home_dir)
-        .flatten()
-        .map(|home| home.join(".claude/settings.json"))
+    None
 }
 
 /// Never blocks Claude Code: 1 s budget, all errors ignored.

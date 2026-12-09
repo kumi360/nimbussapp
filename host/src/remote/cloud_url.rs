@@ -68,14 +68,25 @@ pub fn when_on(store: &Store) -> Option<Address> {
         let token = store.kv_get("test_cloud_token");
         return resolve(off, Candidate { url: Some(&url), token: token.as_deref() }, Candidate::default(), &url);
     }
-    let (env_url, env_token) = (std::env::var("CODYNC_CLOUD_URL").ok(), std::env::var("CODYNC_CLOUD_TOKEN").ok());
-    let (saved_url, saved_token) = (store.kv_get(SAVED_URL), store.kv_get(SAVED_TOKEN));
+    let (env_url, env_token) = (
+        std::env::var("CODYNC_CLOUD_URL").ok().filter(|u| !is_codync_domain(u)),
+        std::env::var("CODYNC_CLOUD_TOKEN").ok(),
+    );
+    let (saved_url, saved_token) =
+        (store.kv_get(SAVED_URL).filter(|u| !is_codync_domain(u)), store.kv_get(SAVED_TOKEN));
     resolve(
         off,
         Candidate { url: env_url.as_deref(), token: env_token.as_deref() },
         Candidate { url: saved_url.as_deref(), token: saved_token.as_deref() },
         Environment::current().cloud_url(),
     )
+}
+
+fn is_codync_domain(raw: &str) -> bool {
+    parse_url(raw)
+        .and_then(|u| reqwest::Url::parse(&u).ok())
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .is_some_and(|h| h == "codync.dev" || h.ends_with(".codync.dev"))
 }
 
 /// The cloud a Codync Cloud computer's keeper gets its vault key from: `CODYNC_CLOUD_URL`, else this build's.
@@ -105,11 +116,13 @@ fn resolve(off: bool, env: Candidate, saved: Candidate, builtin: &str) -> Option
         return Some(Address { url, token: token(env), kind });
     }
     if let Some(url) = saved.url.and_then(parse_url) {
-        let official = [Environment::Main, Environment::Dev].iter().any(|e| e.cloud_url() == url);
+        let official = url == "https://api.codync.dev"
+            || url == "https://dev-api.codync.dev"
+            || [Environment::Main, Environment::Dev].iter().any(|e| !e.cloud_url().is_empty() && e.cloud_url() == url);
         let kind = if official { RelayKind::Codync } else { RelayKind::Private };
         return Some(Address { url, token: token(saved), kind });
     }
-    let url = parse_url(builtin).unwrap_or_else(|| builtin.to_owned());
+    let url = parse_url(builtin)?;
     Some(Address { url, token: None, kind: RelayKind::Codync })
 }
 
@@ -314,6 +327,11 @@ mod tests {
         assert_eq!(kind(with_token("https://relay.example.com", "env-token-value-123"), none), RelayKind::Private);
         assert_eq!(kind(none, at("https://relay.example.com")), RelayKind::Private, "even before its token is typed");
         assert_eq!(kind(none, at("https://api.codync.dev/")), RelayKind::Codync, "a saved official address");
+        assert_eq!(resolve(false, none, none, Environment::Main.cloud_url()), None, "Nimbus has no built-in cloud");
+        assert_eq!(resolve(false, none, none, Environment::Dev.cloud_url()), None, "Nimbus Dev has no built-in cloud");
+        assert!(is_codync_domain("https://api.codync.dev"));
+        assert!(is_codync_domain("https://dev-api.codync.dev/"));
+        assert!(!is_codync_domain("https://relay.example.com"));
     }
 
     #[test]

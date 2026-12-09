@@ -51,6 +51,7 @@ fn well_known_dirs_for(home: &Path, data_local: Option<&Path>) -> Vec<PathBuf> {
         "Library/pnpm",
         ".npm-global/bin",
         ".opencode/bin",
+        ".kimi-code/bin",
         ".deno/bin",
         "go/bin",
     ] {
@@ -250,6 +251,7 @@ mod tests {
         let data_local = root.join("local");
         let dirs = well_known_dirs_for(&home, Some(&data_local));
         assert!(dirs.contains(&home.join(".local/bin")));
+        assert!(dirs.contains(&home.join(".kimi-code/bin")));
         if cfg!(windows) {
             assert!(dirs.contains(&data_local.join("hermes").join("bin")));
             assert!(dirs.contains(&data_local.join("hermes").join("hermes-agent").join(".hermes").join("bin")));

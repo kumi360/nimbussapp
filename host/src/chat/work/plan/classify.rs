@@ -129,6 +129,7 @@ fn check_stage(words: &[String]) -> Result<(), Refusal> {
 pub fn may_name_data_folder(path: &str) -> bool {
     let braces = |part: &str| part.contains('{') && (part.contains(',') || part.contains(".."));
     path.contains(".codync")
+        || path.contains(".nimbus-host")
         || path.split('/').any(|part| (part.starts_with('.') && part.contains(['*', '?', '[', '{'])) || braces(part))
 }
 
@@ -348,6 +349,8 @@ mod tests {
     fn codyncs_own_data_folder_is_never_read() {
         assert_eq!(readonly_command("cat ~/.codync/token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("ls /Users/me/.codync-dev"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("cat ~/.nimbus-host/token"), Err(Refusal::DataFolder));
+        assert_eq!(readonly_command("ls /Users/me/.nimbus-host-dev"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("cat ~/.cody[n]c/token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("cat ~/.cod*/token"), Err(Refusal::DataFolder));
         assert_eq!(readonly_command("cat ~/.{codync,x}/token"), Err(Refusal::DataFolder));

@@ -45,11 +45,19 @@ const SWIFT_REFERENCE_EPOCH: f64 = 978_307_200.0;
 const WORKERS_DEV_RELAY: &str = "https://codync-relay.kevin2005ha.workers.dev";
 const RELAY: &str = "https://push.codync.dev";
 
+fn is_codync_relay(url: &str) -> bool {
+    url == WORKERS_DEV_RELAY
+        || reqwest::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .is_some_and(|h| h == "codync.dev" || h.ends_with(".codync.dev"))
+}
+
 fn relay_url(hub: &Hub) -> Option<String> {
     std::env::var("CODYNC_RELAY_URL")
         .ok()
         .or_else(|| hub.store.kv_get("relay_url").map(reachable_relay))
-        .filter(|u| !u.is_empty())
+        .filter(|u| !u.is_empty() && !is_codync_relay(u))
 }
 
 /// The same relay Worker on its custom domain, which mainland China reaches.
