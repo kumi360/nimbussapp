@@ -28,8 +28,10 @@ const run = (paths, extra = {}) =>
 check(words('apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx').join() === 'marketplace,connector,detail', 'words split a path')
 
 // Light: nothing that runs in an app, or a small change in one area.
-let p = run(['docs/guides/clean-code.md', '.github/workflows/ci.yml', 'tools/after-change/plan.mjs'])
+let p = run(['docs/guides/clean-code.md', '.github/pull_request_template.md', 'tools/after-change/plan.mjs'])
 check(p.tier === 'light' && !p.e2e.walk && p.review === 'single', `docs/CI/tools are light with nothing to walk: ${p.tier}`)
+p = run([{ path: '.github/workflows/repo-lint.yml', lines: LIGHT_LINES + 5 }])
+check(p.tier === 'standard' && p.review === 'panel' && !p.e2e.walk, `a large executable policy/workflow change gets the review panel: ${p.tier}`)
 p = run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx', 'apps/desktop/src/renderer/views/marketplace/connector.test.ts'])
 check(p.tier === 'light', `a small view fix with its unit test is light: ${p.tier}`)
 check(JSON.stringify(p.e2e.specs) === JSON.stringify(['connector-detail.spec.ts', 'connector-sign-in.spec.ts', 'smoke.spec.ts']), `it runs only the connector specs: ${p.e2e.specs}`)
@@ -61,13 +63,15 @@ check(JSON.stringify(p.e2e.specs) === '["smoke.spec.ts","thread-pr.spec.ts"]', `
 p = run([{ path: 'apps/desktop/src/renderer/components/Controls.tsx', lines: 50 }])
 check(p.e2e.wholeSuite, `a shared component in the standard tier runs the whole suite: ${p.e2e.specs}`)
 
-// Full: packaging, main process, platform, wire. Platforms widen only for the first three.
+// Full: packaging, main process, platform, wire. Nimbus targets this platform only (macOS + iOS).
 p = run(['apps/desktop/src/main/index.ts'])
-check(p.tier === 'full' && p.e2e.wholeSuite && p.e2e.platforms === 'all', `main process is full on every platform: ${p.tier} ${p.e2e.platforms}`)
+check(p.tier === 'full' && p.e2e.wholeSuite && p.e2e.platforms === 'this', `main process is full on this platform: ${p.tier} ${p.e2e.platforms}`)
+p = run(['apps/desktop/electron-builder.yml'], { force: 'light' })
+check(p.tier === 'full', `forcing light never lowers a full packaging tier: ${p.tier}`)
 p = run(['host/src/compat.rs'])
 check(p.tier === 'full' && p.e2e.platforms === 'this', `the wire is full on this platform: ${p.tier} ${p.e2e.platforms}`)
 p = run(['docs/x.md'], { force: 'full' })
-check(p.tier === 'full' && p.e2e.platforms === 'all' && p.reasons.some((r) => r.includes('forced')), `a forced full tier wins, on every platform, and says so: ${p.reasons}`)
+check(p.tier === 'full' && p.e2e.platforms === 'this' && p.reasons.some((r) => r.includes('forced')), `a forced full tier raises light and says so: ${p.reasons}`)
 p = run(['apps/desktop/src/main/index.ts'], { atLeast: 'standard' })
 check(p.tier === 'full', `atLeast never lowers the tier: ${p.tier}`)
 p = run(['docs/x.md'], { atLeast: 'standard' })
@@ -77,7 +81,7 @@ check(p.e2e.walk && p.e2e.wholeSuite, `a forced tier walks even a change that re
 p = run(['relay/src/index.ts'], { atLeast: 'standard' })
 check(p.tier === 'standard' && p.e2e.walk, `a raised tier walks: ${p.e2e.walk}`)
 p = run(['host/src/api/events.rs'], { atLeast: 'full' })
-check(p.e2e.platforms === 'all', `asking for full gets every platform even when the diff already is full: ${p.e2e.platforms}`)
+check(p.e2e.platforms === 'this', `Nimbus stays on this platform even when full is requested: ${p.e2e.platforms}`)
 p = run(['host/src/remote/crypto.rs'])
 check(p.tier === 'full', `the host's handshake, push and mailbox crypto is the wire: ${p.tier}`)
 p = run(['apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt'])
@@ -92,6 +96,8 @@ p = run([{ path: 'host/src/chat/bot_work.rs', lines: 100 }], { specs: [...specs,
 check(p.e2e.wholeSuite, `a path named only by generic words is unmapped: ${p.e2e.specs}`)
 check(versionOnly('host/Cargo.toml', '--- a\n+++ b\n-version = "2.5.0"\n+version = "2.5.1"'), 'a version line is a version bump')
 check(!versionOnly('host/Cargo.toml', '-axum = { version = "0.8.8" }\n+axum = { version = "0.8.9" }'), 'a dependency line is not')
+check(versionOnly('apps/desktop/package-lock.json', '@@ -3,1 +3,1 @@\n-  "version": "2.59.1",\n+  "version": "2.59.2",'), 'root package-lock version line is a version bump')
+check(!versionOnly('apps/desktop/package-lock.json', '@@ -420,1 +420,1 @@\n-      "version": "1.0.0",\n+      "version": "2.0.0",'), 'a nested dependency version in package-lock.json is not a product bump')
 check(!versionOnly('host/src/compat.rs', '-let version = 1\n+let version = 2'), 'only bump-version.py\'s files count')
 
 // Every rule names paths that exist, and every Maestro flow has a tag to be picked by.
@@ -187,7 +193,7 @@ check(!run(['.claude/workflows/after-change.js', 'docs/a.md']).docsOnly, 'a work
 w = await flow({ change: 'fix' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']))
 check(w.calls.join() === 'plan,review:all,e2e:1,docs', `light code without findings: one reviewer, its specs, then the docs step: ${w.calls}`)
 check(/Docs step after/.test(w.prompts['review:all']), 'a code diff\'s reviewer leaves stale docs to the docs step')
-check(w.opts.docs.model === 'sonnet' && /web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), `a light change's docs step runs on Sonnet and covers the manual and What's New: ${JSON.stringify(w.opts.docs)}`)
+check(w.opts.docs.model === 'sonnet' && /web\/content\/docs/.test(w.prompts.docs) && /docs\/nimbus/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), `a light change's docs step runs on Sonnet and covers the manual and Nimbus docs: ${JSON.stringify(w.opts.docs)}`)
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
 w = await flow({ change: 'fix' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']), {
   'review:all': { findings: [{ file: 'a', severity: 'high', summary: 's', failure_scenario: 'f', fix: 'x' }] },
@@ -199,7 +205,7 @@ check(['review:correctness', 'review:completeness', 'review:refactor'].every((l)
 check(w.prompts['e2e:1'].includes('whole Playwright suite'), 'unmapped standard runs the whole suite')
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))
 check(w.prompts.plan.includes('--tier full'), 'a forced tier reaches the plan script')
-check(w.prompts['e2e:1'].includes('Linux') && w.prompts['e2e:1'].includes('whole Playwright suite'), 'full walks every platform with the whole suite')
+check(w.prompts['e2e:1'].includes('macOS desktop') && w.prompts['e2e:1'].includes('whole Playwright suite'), 'full walks macOS + iOS with the whole suite')
 check(w.r.plan.tier === 'full', 'the result carries the plan')
 w = await flow({ change: 'x', atLeast: 'standard' }, run(['apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx']))
 check(w.prompts.plan.includes('--at-least standard'), `atLeast reaches the plan script: ${w.prompts.plan}`)

@@ -1,12 +1,14 @@
 name: Repository lint
 
-# Rules no language linter reaches (tools/repo-lint.mjs), and the self-checks of the lint, the commit message check
-# and the Claude Code guard hooks. Plain Node, no install: a few seconds on every pull request, and on every push to
-# dev, which a direct merge reaches without a pull request (the pre-commit hook checks only each commit's own files).
+# Nimbus repository lint and policy/planner/hook/PR-template self-tests.
+# Runs on every pull request and every push to main (read-only, no secrets).
 on:
   pull_request:
   push:
-    branches: [dev]
+    branches: [main]
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -28,3 +30,5 @@ jobs:
           node tools/commit-msg-test.mjs
           node tools/hooks/bash-guard-test.mjs
           node tools/hooks/edit-guard-test.mjs
+          node tools/after-change/plan-test.mjs
+          python3 tools/pr-validation-test.py

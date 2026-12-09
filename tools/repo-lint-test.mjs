@@ -30,18 +30,19 @@ try {
   git('init', '-q')
   write('CLAUDE.md', 'rule\n'.repeat(100))
   write('AGENTS.md', 'rule\n')
+  write('GEMINI.md', 'rule\n')
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
-  write('apps/android/app/A.kt', '// The loop only leaves by return.\n@Suppress("UNREACHABLE_CODE")\nval a = 1\n@Suppress("DEPRECATION") fun b() {} // Old API.\n')
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 24\n')
+  write('.github/workflows/ci.yml', 'name: Nimbus CI\n')
+  write('docs/nimbus/START-HERE.md', 'Never use cua-driver or POSTHOG_CLI_API_KEY.\n')
   const brands = {
     desktop: ['apps/desktop/src/renderer/components/agent-brands.ts', (gemini) => `  'claude-acp': { color: '#D97757' },\n  gemini: { color: '#9178C7', gradient: 'linear-gradient(to ${gemini}, #4796E3, #9178C7, #C96673)' },\n`],
     ios: ['apps/ios/Kit/Sources/CodyncKit/Design/AgentBrand.swift', () => '"claude-acp": AgentBrand(color: 0xD97757),\n"gemini": AgentBrand(color: 0x9178C7, gradient: [0x4796E3, 0x9178C7, 0xC96673]),\n'],
-    android: ['apps/android/app/src/main/kotlin/com/codync/android/AgentIcon.kt', () => '"claude-acp" to AgentBrand(0xFFD97757),\n"gemini" to AgentBrand(0xFF9178C7, listOf(0xFF4796E3, 0xFF9178C7, 0xFFC96673)),\n'],
   }
   for (const [path, text] of Object.values(brands)) write(path, text('top right'))
   git('add', '-A')
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
-  check(names().length === 0, `a clean tree passes: ${names()}`)
+  check(names().length === 0, `a clean tree passes (docs explaining bans allowed): ${names()}`)
 
   write('host/src/b.rs', 'tracing::warn!(error = %e, "x");\ntracing::warn!(error = ?err, "y");\n')
   for (const shorthand of ['tracing::warn!(%error, "x");', 'tracing::debug!(?e, bot = %id, "x");', 'tracing::warn!(err = %e, "x");']) {
@@ -49,26 +50,28 @@ try {
     check(names().includes('tracing-error-format'), `flags ${shorthand}`)
   }
   rmSync(join(repo, 'host/src/c.rs'))
-  // The brand tables agree on the gradient's direction, written each platform's way.
+  // The brand tables agree on the gradient's direction, written each platform's way (macOS + iOS).
   write(brands.desktop[0], brands.desktop[1]('bottom'))
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
-  write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
+
+  write('.github/workflows/leak.yml', 'run: curl https://discord.codync.dev/mentions\n')
   write('CLAUDE.md', 'rule\n'.repeat(111))
-  check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the working tree, new files too: ${names()}`)
+  check(names().join() === 'agent-file-length,nimbus-upstream-leak,tracing-error-format', `working tree catches length, leak, and tracing: ${names()}`)
   check(names({ staged: true }).length === 0, `staged reads the index, not the working tree: ${names({ staged: true })}`)
 
+  // Manual TestFlight build-number bumps in apps/project.yml are allowed in Nimbus.
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 25\n')
   git('add', '-A')
-  check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `tracked files: ${names()}`)
-  check(names({ staged: true }).join() === 'agent-file-length,build-number,suppress-reason,tracing-error-format', `staged: ${names({ staged: true })}`)
+  check(names().join() === 'agent-file-length,nimbus-upstream-leak,tracing-error-format', `tracked files: ${names()}`)
+  check(names({ staged: true }).join() === 'agent-file-length,nimbus-upstream-leak,tracing-error-format', `staged (CURRENT_PROJECT_VERSION allowed): ${names({ staged: true })}`)
 
-  // A commit is checked on its own files: violations already in the tree (say, merged without the hook) don't block it.
+  // A commit is checked on its own files: violations already in the tree don't block unrelated commits.
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'violations')
   write('docs.md', 'text\n')
   git('add', 'docs.md')
   check(names({ staged: true }).length === 0, `staged checks only the commit's files: ${names({ staged: true })}`)
-  check(names().join() === 'agent-file-length,suppress-reason,tracing-error-format', `the whole tree still fails: ${names()}`)
+  check(names().join() === 'agent-file-length,nimbus-upstream-leak,tracing-error-format', `the whole tree still fails: ${names()}`)
   write('AGENTS.md', 'rule\n'.repeat(111))
   git('add', 'AGENTS.md')
   check(names({ staged: true }).join() === 'agent-file-length', `a staged agent file is measured: ${names({ staged: true })}`)

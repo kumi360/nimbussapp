@@ -1,59 +1,54 @@
 # Repository Guidelines (Nimbus)
 
-## Nimbus Scope & Reuse-First Gate (MANDATORY)
+## Nimbus Scope & Hard Invariants (MANDATORY — Every Harness)
 
-- **Read first**: [docs/nimbus/START-HERE.md](docs/nimbus/START-HERE.md), [docs/nimbus/REUSE-MAP.md](docs/nimbus/REUSE-MAP.md), and [docs/nimbus/ARCHITECTURE-DELTA.md](docs/nimbus/ARCHITECTURE-DELTA.md). Both the contributor docs (`docs/`) and the full user manual (`web/content/docs/*.mdx`, same source as `codync.dev/docs`) are already in this repo.
-- **Active scope**: `host/` (Rust), `apps/desktop/` (macOS Electron), `apps/ios/` (iOS SwiftUI), and `private-relay/`. Do **not** add PostHog telemetry, Codync Cloud/Clerk flows, `cua-driver` usage (use headless brass-cursor `agent-desktop`), or Android/Windows/Linux/`web/` parity updates unless explicitly asked.
-- **Before writing any code**, record a 4-line **Reuse Receipt** in your plan or task update:
-  1. **Docs checked**: exact `docs/features/*.md`, `docs/architecture/*.md`, and `web/content/docs/*.mdx` pages read.
+- **Read first**: [docs/nimbus/START-HERE.md](docs/nimbus/START-HERE.md), [docs/nimbus/REUSE-MAP.md](docs/nimbus/REUSE-MAP.md), and [docs/nimbus/ARCHITECTURE-DELTA.md](docs/nimbus/ARCHITECTURE-DELTA.md). Both contributor docs (`docs/`) and the full user manual (`web/content/docs/*.mdx`, same source as `codync.dev/docs`) are already in this repo.
+- **Active scope**: `host/` (Rust, macOS + Linux for Fly.io), `apps/desktop/` (macOS Electron), `apps/ios/` (iOS SwiftUI), and `private-relay/` (self-hosted E2EE WebSocket relay). Out of scope unless explicitly asked: `apps/android/`, Windows/Linux desktop packaging, `cloud/` (Cloudflare Workers / Clerk), `web/` marketing parity, PostHog analytics, and `cua-driver`.
+- **Hard Rule #1 — Remote/Server Agents ONLY**: All bots and coding agents run exclusively on the central server brain (Mac Mini now, Fly.io later, or an explicitly provisioned dev/E2E server fixture). Client Macs run in `node` mode only: decide the role before opening agent state or starting services — zero local starter bots, zero `lead::ensure`, zero local routines/workflows, zero provider credential reads on client Macs, and omit `host.local` from the sidebar.
+- **Hard Rule #2 — Single-App `Nimbus` TCC & Headless `agent-desktop`**: macOS Privacy & Security must show only one app (`Nimbus`, `app.nimbus.mac`), never a separate `NimbusScreen` entry. All native GUI automation uses bundled headless brass-cursor `agent-desktop` (never `cua-driver`, `osascript` mouse/key events, or anything that moves the user's real cursor or steals focus).
+- **Hard Rule #3 — Zero Upstream Leakage**: Never add or re-enable PostHog telemetry/dSYM uploads, Clerk/Codync Cloud sign-in, `codync.dev` endpoints, or upstream auto-update/release triggers.
+
+## Pre-Code Plan & Reuse-First Gate (MANDATORY)
+
+- For any non-trivial change (>40 lines or new behavior), write a compact Codync-pattern plan in `docs/plans/nimbus-<id>-<slug>.md` before coding (`Sources of truth`, `Decided`, `| Need | Already there | Gap |`, `Traps`, and pass/fail checks). Mark it `**Status: built**` in the same change that ships it.
+- Before writing any code, record a **4-line Reuse Receipt** in the plan or PR description:
+  1. **Docs checked**: exact `docs/` and `web/content/docs/*.mdx` pages read.
   2. **Existing code surveyed**: exact `host/` (*Host owns the logic*) and `apps/` modules/RPCs inspected.
   3. **Disposition**: `Reuse as-is` | `Flip default/config` | `Extend existing module` | `New code (prove why existing code cannot satisfy it)`.
-  4. **Scope check**: single-app `Nimbus.app` TCC preserved, zero telemetry/upstream endpoints, automated tests + real UI verification planned.
+  4. **Scope & proof**: user action, client/server role, single-app TCC & zero-leakage check, automated tests + real UI verification planned.
 
-## Project Structure & Module Organization
+## Host Owns the Logic & Module Layout
 
-- `host/`: Rust daemon, ACP integration, SQLite storage, HTTP/SSE API, E2EE channel/relay client, and terminal UI; unit tests live alongside modules in `src/`.
-- `apps/ios/`: iPhone app (SwiftUI); widgets in `apps/ios/Widgets/`. `apps/ios/Kit/` holds `CodyncKit` (models, clients, design primitives) and `CodyncUI` (screens and stores); tests in `apps/ios/Kit/Tests/CodyncKitTests/`.
-- `apps/desktop/`: macOS desktop app (Electron, React, TypeScript): [docs/architecture/desktop-app.md](docs/architecture/desktop-app.md); styling: [docs/guides/desktop-styles.md](docs/guides/desktop-styles.md).
-- `apps/screen-macos`: macOS remote screen helper (being folded into single-bundle `Nimbus.app` per `NB-002`).
-- `private-relay/`: self-hosted single-process E2EE WebSocket relay (Node, `node:sqlite`), tests in `private-relay/test/`.
-- `docs/`: architecture, feature docs, guides, wire protocol reference, and Nimbus overlay (`docs/nimbus/`). `web/content/docs/`: user manual MDX pages.
+- `host/` (Rust) owns bot management, sessions, agent processes, MCP servers/connectors, routing, routines, memory, work/threads, validation, and remote node dispatch. `apps/desktop/` (macOS Electron/React/TS) and `apps/ios/` (SwiftUI, `CodyncKit`/`CodyncUI`) render state and send intents only — never duplicate host logic in clients ([ownership rules](docs/architecture/overview.md#host-owns-the-logic)).
+- `private-relay/`: self-hosted single-process E2EE WebSocket relay (`node:sqlite`, tests in `private-relay/test/`).
+- `docs/`: evergreen technical truth + `docs/nimbus/` (3-file overlay cap) + `docs/plans/`. `web/content/docs/`: evergreen user manual. Never commit todo/checklist/worklog files.
 
-## Host Owns the Logic
+## Build, Test, and End-to-End Commands
 
-- Bot management, sessions, agent processes, MCP servers/connectors, routing, routines, memory, work/threads, validation, and anything heavy or shared across clients run in the Rust host (`host/`). Desktop and iOS render host state and send intents through the host API, keeping only UI state and device-only glue. Never duplicate host logic inside a client: [ownership rules](docs/architecture/overview.md#host-owns-the-logic).
+Run from the task worktree root (unless changing directory):
 
-## Build, Test, and Development Commands
+- **Xcode project**: `xcodegen generate --spec apps/project.yml` after editing `apps/project.yml`; never hand-edit `project.pbxproj`. Keep Apple builds in `build/dd` via `tools/xcodebuild.sh` ([build cache](docs/guides/xcode-build-cache.md)).
+- **Rust host**: `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` (or `cargo nextest run --workspace`).
+- **Desktop (macOS)**: `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test`. Run isolated headless sandbox with `npm run dev -- --cdp` (`node tools/native-host.mjs dev` first after host changes) and Playwright `npm run e2e -- <specs>`.
+- **iOS**: `cd apps/ios && swiftlint lint --strict` and `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,name=<iPhone>' -derivedDataPath ../../../build/dd`.
+- **Private relay**: `cd private-relay && npm ci && npm run typecheck && npm test`.
+- **Repository gates**: `node tools/repo-lint.mjs` and `node tools/after-change/plan.mjs --base origin/main`.
 
-Run from the repository root (or your task worktree) unless a command changes directories:
+## Language, UI & Clean Code Rules
 
-- `xcodegen generate --spec apps/project.yml`: regenerate `apps/Codync.xcodeproj` after editing `apps/project.yml`; never edit `project.pbxproj` directly.
-- `cd host && cargo build && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`: build and validate the Rust host.
-- `cd apps/desktop && npm ci && npm run dev`: run the desktop app in a worktree [sandbox](docs/guides/dev-app.md#worktree-sandboxes); run `node tools/native-host.mjs dev` first after host changes. Validate with `npm run typecheck && npm run lint && npm test`. Package `npm run dist:mac:dev` (or `dist:mac:main`) only when testing bundled host/permissions/signing.
-- `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,name=<any iPhone>'` and `cd apps/ios && swiftlint lint --strict`: validate iOS.
-- `cd private-relay && npm test`: validate the self-hosted relay.
-- `node tools/repo-lint.mjs`: run repository lint checks before committing.
+- **Indentation & naming**: 4 spaces for Swift (`UpperCamelCase`) and Rust (`snake_case.rs`), 2 spaces for TypeScript (`kebab-case.ts`). See [file structure](docs/architecture/file-structure.md).
+- **Swift 6**: strict concurrency (`@Observable`, structured `async/await`, no Combine/`ObservableObject`/`@unchecked Sendable`).
+- **Rust 2024**: `rustfmt`, Clippy pedantic (`-D warnings`), no `unwrap()` outside tests, log errors as `error = format!("{e:#}")`, use `LockExt::locked()`.
+- **TypeScript & UI**: strict types, zero `any`, reuse shared components (`CodyncUI`/`CodyncKit`, `apps/desktop/src/renderer/components/`), follow [ui-conventions.md](docs/design/ui-conventions.md) and [visual-language.md](docs/design/visual-language.md). Keep macOS/iOS shared features consistent; note platform-only changes.
+- **Clean code**: reuse before writing, one responsibility per module, short single-purpose functions, enums over flags, no dead code or swallowed errors, delete legacy paths instead of carrying shims ([clean code](docs/guides/clean-code.md)).
 
-## Installing a New Build & End-to-End Verification
+## Worktrees, Pre-Commit `after-change` Loop & Contracts
 
-- Always stop the old desktop app, host, and iPhone process for the variant being rebuilt before testing a new build: [development guide](docs/guides/development.md#desktop-app). Keep Apple builds in `build/dd` via `tools/xcodebuild.sh` ([Xcode build cache](docs/guides/xcode-build-cache.md)).
-- Test every change end to end on the real apps — never stop at unit tests. Drive desktop UI with Playwright (`npm run e2e`) or headless `agent-desktop` (brass cursor; never move the user's real cursor or steal focus) and iOS with iOS Simulator. Report any check that could not run and why.
+- Make every change (including docs) in its own branch and separate git worktree branched from `main`; never edit in a shared checkout or discard/reformat others' hunks. Stop processes only by port/PID (`node tools/stop-port.mjs <port>` / `--sandbox`), never `pkill -f`.
+- Before committing code, run Nimbus's adapted **`after-change`** loop (`.agents/skills/after-change/SKILL.md` or `.claude/workflows/after-change.js`): deterministic tier/test selection (`tools/after-change/plan.mjs --base origin/main`) → independent read-only Review + adversarial Refutation Verifier → 1-pass Fix & rebuild → headless Desktop Playwright + iOS Simulator / brass-cursor `agent-desktop` E2E → final code-checked Docs commit. Full Coding/Review/Testing contracts live in [docs/nimbus/START-HERE.md](docs/nimbus/START-HERE.md).
+- **Honesty & proofs**: builds and unit tests never substitute for real UI E2E; a builder never approves its own change; missing or skipped required proof fails the gate. Never run `git commit --no-verify`.
 
-## Coding Style, UI Conventions & Clean Code
+## Commits & Documentation Discipline
 
-- Indentation: 4 spaces for Swift and Rust, 2 spaces for TypeScript. Follow Swift 6 strict concurrency (`@Observable`, structured `async/await`) and Rust 2024 (`rustfmt`, Clippy, no `unwrap()` outside tests).
-- Naming: `UpperCamelCase` for Swift types/files, `snake_case.rs` for Rust, `kebab-case.ts` for TypeScript. See [file structure](docs/architecture/file-structure.md) and [CLAUDE.md](CLAUDE.md).
-- UI controls: use the shared custom components (`CodyncUI`/`CodyncKit` on iOS, `apps/desktop/src/renderer/components/` on desktop) and follow [ui-conventions.md](docs/design/ui-conventions.md) and [visual-language.md](docs/design/visual-language.md). Keep macOS/iOS shared features, states, and terminology consistent; note when a change is macOS-only or iOS-only.
-- Clean code: reuse before writing (existing repo code first, mature libraries second), one responsibility per module, short single-purpose functions, enums over flags, no dead code, no swallowed errors, delete legacy paths outright instead of carrying shims: [clean code](docs/guides/clean-code.md).
-
-## Worktrees & Multi-Agent Rules
-
-- Make every change (including docs and one-line fixes) in its own branch and separate git worktree branched from `main`; never edit in a shared checkout with dirty state. After creating a worktree, `cd` into it and verify `pwd` and `git branch --show-current`.
-- Never discard, revert, or reformat hunks that are not yours. Keep `apps/` and `host/` compatibility additive where possible ([compatibility](docs/reference/compatibility.md)).
-- A coordinating agent reads `docs/nimbus/` and the relevant `docs/` pages before briefing any worker, and names those exact pages and modules in the brief.
-
-## Commit & Documentation Guidelines
-
-- Conventional Commits: `type(scope): subject` (`.githooks/commit-msg` validates format). Types: `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `build`, `ci`, `chore`, `merge`. Scopes: `nimbus`, `ios`, `desktop`, `host`, `relay`, `docs`. Imperative lowercase subject, ≤ 72 chars, no trailing period, blank line before body, English only.
-- One logical change per commit. Update affected docs in `docs/nimbus/`, `docs/`, or `web/content/docs/` in the same change so documentation never drifts.
-- Keep `AGENTS.md` and `CLAUDE.md` under 100 lines (`tools/repo-lint.mjs` fails past 110): put reference detail in `docs/` with a one-line pointer here.
+- **Conventional Commits** (`.githooks/commit-msg`): `type(scope): subject`, types `feat|fix|refactor|perf|docs|test|build|ci|chore|merge`, scopes `nimbus|ios|desktop|host|relay|docs|ci|tools`, imperative lowercase subject ≤ 72 chars, no trailing period, blank line before body, English only.
+- **One fact, one home**: update existing pages in `docs/` and `web/content/docs/*.mdx` in place when behavior changes, and remove superseded bullets from `docs/nimbus/ARCHITECTURE-DELTA.md`. Keep `AGENTS.md` under 100 lines (`tools/repo-lint.mjs` fails past 110); `CLAUDE.md` and `GEMINI.md` are symlinks to `AGENTS.md`.

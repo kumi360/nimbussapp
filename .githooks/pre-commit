@@ -135,9 +135,9 @@ if touches "^(apps/desktop/|$shared_text)"; then
     echo "Checking the desktop app (typecheck, lint, test)..."
     ln -sfn "$repo/apps/desktop/node_modules" "$private/apps/desktop/node_modules"
     (cd "$private/apps/desktop" && npm run typecheck && npm run lint && npm test)
-# The desktop's catalog test also checks the iPhone, Android and terminal tr() phrases against the catalogs (#488):
+# The desktop's catalog test also checks the iPhone and terminal tr() phrases against the catalogs:
 # a change to those alone runs just that test.
-elif touches '^(apps/ios/.*\.swift|apps/android/app/src/main/.*\.kt|host/src/tui/.*)$'; then
+elif touches '^(apps/ios/.*\.swift|host/src/tui/.*)$'; then
     private_copy
     echo "Checking the tr() phrases against the catalogs..."
     ln -sfn "$repo/apps/desktop/node_modules" "$private/apps/desktop/node_modules"
@@ -151,29 +151,18 @@ if touches '^web/'; then
     (cd "$private/web" && npm run check:docs)
 fi
 
-for dir in cloud relay discord private-relay; do
-    if touches "^($dir/|docs/reference/fixtures/remote-relay-vectors\\.json)"; then
-        private_copy
-        echo "Checking $dir (typecheck, test)..."
-        ln -sfn "$repo/$dir/node_modules" "$private/$dir/node_modules"
-        (cd "$private/$dir" && npm run typecheck && npm test)
-    fi
-done
+if touches '^(private-relay/|docs/reference/fixtures/remote-relay-vectors\.json)'; then
+    private_copy
+    echo "Checking private-relay (typecheck, test)..."
+    ln -sfn "$repo/private-relay/node_modules" "$private/private-relay/node_modules"
+    (cd "$private/private-relay" && npm run typecheck && npm test)
+fi
 
-# The PR validation check reads the base branch's template, and no CI job runs its test.
+# The PR validation check reads the base branch's template, and runs its self-test when changed.
 if touches '^(tools/pr-validation|\.github/pull_request_template\.md)'; then
     private_copy
     echo "Checking the PR validation script against the PR template..."
     python3 "$private/tools/pr-validation-test.py"
-fi
-
-# No CI job runs the release workflow's checks; they run the deploy script against fakes, never production. The
-# routes table is in: every route in it must stay one the deploy script can probe.
-if touches '^(tools/(release-deploy|release-pr-test|pr-gate)|\.claude/workflows/release-pr\.js|cloud/src/index\.ts$)'; then
-    private_copy
-    echo "Checking the release workflow and its deploy script..."
-    python3 "$private/tools/release-deploy-test.py"
-    node "$private/tools/release-pr-test.mjs"
 fi
 
 # No CI job runs the worktree seeding hook's checks (scratch repos, macOS clones).
@@ -190,7 +179,7 @@ if touches '^tools/cleanup-dev-leftovers'; then
     python3 "$private/tools/cleanup-dev-leftovers-test.py"
 fi
 
-# No CI job runs the after-change workflow's checks: its tier rules, its routing, and the stop and Bash guard tools.
+# After-change planner, workflow routing, stop-port and Bash/edit guard self-tests.
 if touches '^(tools/after-change/|tools/maestro-run|apps/maestro/|tools/stop-port|tools/hooks/|\.claude/workflows/after-change\.js|\.claude/settings\.json)'; then
     private_copy
     echo "Checking the after-change plan, workflow routing, stop-port and the Bash and edit guards..."
@@ -207,14 +196,6 @@ if touches '^tools/(repo-lint|commit-msg)'; then
     echo "Checking the repository lint and the commit message check..."
     node "$private/tools/repo-lint-test.mjs"
     node "$private/tools/commit-msg-test.mjs"
-fi
-
-# No CI job runs the review-issue-pr workflow's checks: its tier rules (which reuse after-change's) and its routing.
-if touches '^(tools/review-issue-pr/|tools/after-change/plan\.mjs|tools/pr-security-scan\.py|\.claude/workflows/review-issue-pr\.js)'; then
-    private_copy
-    echo "Checking the review-issue-pr tiers and workflow routing..."
-    node "$private/tools/review-issue-pr/plan-test.mjs"
-    node "$private/tools/review-issue-pr/workflow-test.mjs"
 fi
 
 if touches '^apps/screen-linux/'; then
@@ -285,21 +266,4 @@ if touches "^(host/|packaging/updates/|docs/reference/fixtures/remote-relay-vect
         within 2700 nice -n 10 cargo nextest run --workspace --profile precommit "$@")
 fi
 
-# Markdown under apps/android/ (WhatsNew.md, the README) builds nothing.
-if printf '%s\n' "$staged_files" | grep -v '^apps/android/.*\.md$' |
-    grep -Eq '^apps/(android/|project\.yml|ios/Kit/Tests/CodyncKitTests/Fixtures/thinking-orb-frames\.json)'; then
-    # Gradle needs JDK 21: macOS finds it with java_home, elsewhere JAVA_HOME points at it.
-    jdk=$( (/usr/libexec/java_home -v 21 2>/dev/null) || printf '%s' "${JAVA_HOME:-}")
-    if [ -n "$jdk" ]; then
-        shared_copy
-        echo "Checking the Android app (UI rules, unit tests, compile, instrumentation tests compile)..."
-        # Kotlin compiles inside Gradle's daemon instead of a second one, and that daemon quits after ten idle
-        # minutes instead of three hours: neither holds gigabytes of memory between commits.
-        (cd "$snapshot/apps/android" && JAVA_HOME="$jdk" nice -n 10 ./gradlew --console=plain -q --build-cache \
-            -Dorg.gradle.daemon.idletimeout=600000 -Pkotlin.compiler.execution.strategy=in-process \
-            :app:detekt :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin)
-    else
-        echo "Skipping the Android checks (needs JDK 21)."
-    fi
-fi
 

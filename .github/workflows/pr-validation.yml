@@ -1,10 +1,7 @@
 name: PR validation
 
-# Every pull request but a bot's, the maintainer's own included, must fill in the template's Validation section: every item of the
-# template kept and ticked, and what the author ran described; it may not commit screenshots (images or videos outside the asset
-# folders) or carry a secret in its body or added lines (tools/pr-validation.py). pull_request_target runs this file and the script
-# from the base branch, never the PR's code, so fork PRs are checked without waiting for CI approval; the body only goes in as an env
-# variable, and the changed files are read through the API.
+# Every pull request (human and bot authors alike) must fill in .github/pull_request_template.md's Validation section,
+# commit no screenshots outside asset folders, and carry no secrets in its body or added lines.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
@@ -15,7 +12,6 @@ permissions:
 
 jobs:
   validation:
-    if: github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

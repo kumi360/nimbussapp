@@ -1,4 +1,6 @@
-# Codync documentation
+# Nimbus (Codync Fork) Documentation
+
+> **Nimbus agents — read first:** [docs/nimbus/START-HERE.md](nimbus/START-HERE.md) (scope, remote-only server bots, coding/review/testing contracts), [docs/nimbus/REUSE-MAP.md](nimbus/REUSE-MAP.md) (existing code lookup), and [docs/nimbus/ARCHITECTURE-DELTA.md](nimbus/ARCHITECTURE-DELTA.md) (where Nimbus diverges from upstream Codync).
 
 Current documentation describes the checked-out implementation. Index last checked against the tree: **2026-12-04**.
 Source review, a passing build, local integration tests and production acceptance are different checks; a feature documented here is not a claim that its deployed service has been verified.

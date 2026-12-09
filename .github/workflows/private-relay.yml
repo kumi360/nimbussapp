@@ -1,0 +1,35 @@
+name: private-relay
+
+# Self-hosted Nimbus E2EE WebSocket relay typecheck and tests (read-only, no secrets).
+on:
+  pull_request:
+    paths: ["private-relay/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/private-relay.yml"]
+  push:
+    branches: [main]
+    paths: ["private-relay/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/private-relay.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  private-relay:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: private-relay
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: private-relay/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

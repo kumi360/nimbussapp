@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Picks the after-change tier and the e2e tests a change needs, from its diff alone: no agent judgement.
 // Rules: docs/guides/after-change-tiers.md. Usage:
-//   node tools/after-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
+//   node tools/after-change/plan.mjs [--base origin/main] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
 //   --commit <sha> replays a past commit: its own diff, and the history before it.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'
@@ -20,8 +20,9 @@ export const LIGHT_FILES = 3
 export const RULES = [
   // Paths that never run in an app: their own checks (site build, CI) are enough. Markdown compiled into a program is code.
   { area: 'docs', test: /^(?!host\/(src|crates)\/|apps\/[^/]+\/src\/)(docs\/.*|.*\.md|LICENSE.*)$/, inert: true },
+  { area: 'policy', test: /^(\.github\/workflows\/|\.githooks\/|\.claude\/(workflows\/|settings\.json))/ },
   { area: 'ci', test: /^\.github\//, inert: true },
-  { area: 'agent-config', test: /^(\.claude|\.agents|\.githooks)\//, inert: true },
+  { area: 'agent-config', test: /^(\.claude|\.agents|\.cursor|\.githooks)\//, inert: true },
   { area: 'web', test: /^web\//, inert: true },
   // Programs of their own: no app to walk, but a large change gets the panel and a fix pass that runs their tests.
   { area: 'tools', test: /^tools\// },
@@ -29,9 +30,9 @@ export const RULES = [
   // Lint settings: the lint run is their check.
   { area: 'lint', test: /(eslint\.config\.[cm]?js|\.swiftlint\.yml|detekt[^/]*\.yml|clippy\.toml)$/, inert: true },
   // The full tier: packaging, the desktop main process, platform code and the wire every client speaks.
-  { area: 'packaging', test: /^(packaging\/|apps\/project\.yml|apps\/desktop\/(electron-builder[^/]*|package(-lock)?\.json|native\/|resources\/))/, full: 'packaging', platforms: 'all', specs: 'all' },
-  { area: 'desktop-main', test: /^apps\/desktop\/src\/(main|preload)\//, full: 'desktop main process', platforms: 'all', specs: 'all' },
-  { area: 'platform', test: /^(host\/src\/service\/|host\/crates\/agent\/src\/shell\.rs|apps\/screen-(macos|linux)|host\/src\/screen\/)/, full: 'platform code', platforms: 'all', specs: 'all' },
+  { area: 'packaging', test: /^(packaging\/|apps\/project\.yml|apps\/desktop\/(electron-builder[^/]*|package(-lock)?\.json|native\/|resources\/))/, full: 'packaging', specs: 'all' },
+  { area: 'desktop-main', test: /^apps\/desktop\/src\/(main|preload)\//, full: 'desktop main process', specs: 'all' },
+  { area: 'platform', test: /^(host\/src\/service\/|host\/crates\/agent\/src\/shell\.rs|apps\/screen-(macos|linux)|host\/src\/screen\/)/, full: 'platform code', specs: 'all' },
   {
     area: 'wire',
     test: /^(host\/src\/(compat\.rs|api\/events\.rs|api\/mod\.rs|hub\/sync\.rs|remote\/(channel|relay|crypto|identity|push))|apps\/desktop\/src\/(shared\/ipc\.ts|renderer\/client\/)|apps\/ios\/Kit\/Sources\/CodyncKit\/Client\/|apps\/android\/core\/src\/main\/.*\/(HostClient|ChannelSocket|EncryptedChannel|Handshake|Frames|Compatibility|RelayCrypto|XWing)\.kt$)/,
@@ -128,12 +129,15 @@ const pickTier = (runtime, changed, { force, atLeast }) => {
     tier = 'standard'
     reasons.push(`standard: ${lines} changed lines in ${runtime.length} file(s), areas ${areas.join(', ')}`)
   }
-  const raised = atLeast && TIERS.indexOf(atLeast) > TIERS.indexOf(tier) ? atLeast : null
-  const asked = force ?? (atLeast && TIERS.indexOf(atLeast) >= TIERS.indexOf(tier) ? atLeast : null)
-  const wanted = force ?? raised
-  if (wanted && wanted !== tier) {
-    reasons.push(`forced to ${wanted} (the plan picked ${tier})`)
-    tier = wanted
+  // Callers may raise a tier, never lower a computed standard or full tier.
+  const requested = [force, atLeast]
+    .filter(Boolean)
+    .reduce((best, t) => (!best || TIERS.indexOf(t) > TIERS.indexOf(best) ? t : best), null)
+  const raised = requested && TIERS.indexOf(requested) > TIERS.indexOf(tier) ? requested : null
+  const asked = requested && TIERS.indexOf(requested) >= TIERS.indexOf(tier) ? requested : null
+  if (raised) {
+    reasons.push(`forced to ${raised} (the plan picked ${tier})`)
+    tier = raised
   }
   return { tier, asked, reasons, areas, lines }
 }
@@ -205,8 +209,8 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast }) => {
   const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
   const desktop = pickSpecs(runtime, tier, specs, history)
   reasons.push(...desktop.reasons)
-  // Linux and Windows too for platform code, packaging and the main process, or when someone asked for the full tier.
-  const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
+  // Nimbus targets macOS + iOS (+ Linux host in CI); desktop E2E runs on this platform only.
+  const platforms = 'this'
   return {
     tier,
     reasons,
@@ -251,7 +255,17 @@ const VERSION_LINES = {
 export const versionOnly = (path, diff) => {
   const pattern = VERSION_LINES[path]
   if (!pattern) return false
-  const body = diff.split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l))
+  const lines = diff.split('\n')
+  if (path === 'apps/desktop/package-lock.json') {
+    const hunks = lines.filter((l) => l.startsWith('@@ '))
+    if (!hunks.length) return false
+    const inRootPackage = hunks.every((h) => {
+      const m = h.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
+      return Boolean(m) && Number(m[1]) <= 12 && Number(m[2]) <= 12
+    })
+    if (!inRootPackage) return false
+  }
+  const body = lines.filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l))
   return body.length > 0 && body.every((l) => pattern.test(l.slice(1)))
 }
 
@@ -321,7 +335,7 @@ const cli = () => {
     return i >= 0 ? args[i + 1] : undefined
   }
   const dir = resolve(opt('dir') ?? git(process.cwd(), 'rev-parse', '--show-toplevel').trim())
-  const base = opt('base') ?? 'origin/dev'
+  const base = opt('base') ?? 'origin/main'
   const force = opt('tier')
   const atLeast = opt('at-least')
   for (const t of [force, atLeast]) if (t && !TIERS.includes(t)) throw new Error(`--tier and --at-least take one of ${TIERS.join(', ')}`)

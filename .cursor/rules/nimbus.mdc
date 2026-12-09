@@ -1,0 +1,12 @@
+---
+description: Nimbus mandatory engineering rules, scope, remote-only bot invariant, and reuse-first gate
+alwaysApply: true
+---
+
+Read and follow `AGENTS.md` (single source of truth) and `docs/nimbus/START-HERE.md`, `docs/nimbus/REUSE-MAP.md`, and `docs/nimbus/ARCHITECTURE-DELTA.md` before planning or editing any file in this repository.
+
+Non-negotiables:
+- Remote/server agents ONLY — zero local bots or agent runtimes on client Macs (`node` mode only).
+- Single-app macOS permissions (`Nimbus`, `app.nimbus.mac`) and headless brass-cursor `agent-desktop` only (never `NimbusScreen` or `cua-driver`).
+- Zero PostHog, Clerk/Codync Cloud, `codync.dev` endpoints, or Android/Windows/Linux desktop parity work.
+- Record the 4-line Reuse Receipt before coding and run the `after-change` loop (`.agents/skills/after-change/SKILL.md`, `--base origin/main`) before committing.

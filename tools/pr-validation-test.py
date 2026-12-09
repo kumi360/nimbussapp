@@ -22,9 +22,9 @@ assert len(mod.checklist_problems(one_unticked)) == 1
 assert mod.checklist_problems("## Validation\n"), "an empty checklist must fail"
 shortened = "\n".join(line for line in ticked.splitlines() if "- [x] Targets" not in line)
 assert [p for p in mod.checklist_problems(shortened) if p.startswith("Missing: Targets")], "a dropped item must fail"
-noted = ticked.replace("`dev`, not `main`", "`dev`, not `main` N/A: release PR", 1)
+noted = ticked.replace("Targets `main`", "Targets `main` N/A: hotfix", 1)
 assert mod.checklist_problems(noted) == [], "a note after an item still counts"
-reworded = ticked.replace("- [x] Targets `dev`", "- [x] Aims at `dev`", 1)
+reworded = ticked.replace("- [x] Targets `main`", "- [x] Aims at `main`", 1)
 assert mod.checklist_problems(reworded) == [], "an item the template reworded since still counts"
 
 # Secrets: built at run time, so this file holds no secret-shaped string for the check itself to find.
