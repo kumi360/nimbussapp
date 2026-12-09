@@ -14,7 +14,7 @@ import { useTr } from '../lib/use-language'
  * A new code comes when `renew` changes and when this one expires on screen; when none comes, the
  * error takes the place of the old code, which may have expired.
  */
-export function PairingCode({ name, cloud, requestCode, renew = 0 }: { name: string; cloud: CloudStatus | null; requestCode: () => Promise<PairingInfo>; renew?: number }) {
+export function PairingCode({ name, cloud: _cloud, requestCode, renew = 0 }: { name: string; cloud: CloudStatus | null; requestCode: () => Promise<PairingInfo>; renew?: number }) {
   const tr = useTr()
   const [code, setCode] = useState<{ info: PairingInfo; qr: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -53,21 +53,18 @@ export function PairingCode({ name, cloud, requestCode, renew = 0 }: { name: str
             <img src={code.qr} alt={tr('Pairing code for {name}').replaceAll('{name}', () => name)} width={200} height={200} />
           </div>
           <Text as="div" size="caption" tone="secondary" className="pairing-note">
-            {/* In no account there's no relay: the note below says what reaches it. */}
-            {cloud?.canJoinAccount ? tr("Scan with the Codync app or your phone's camera.") : tr(`Scan with the Codync app or your phone's camera. No Tailscale or open ports needed: your phone connects directly on the same Wi-Fi, and through the encrypted relay anywhere else.`)}
+            {/* In Nimbus C1 phones connect directly over Wi-Fi or Tailscale (no Codync Cloud relay). */}
+            {tr("Scan with the Codync app or your phone's camera.")}
           </Text>
-          {cloud?.canJoinAccount ? (
+          {code.info.urls.length === 0 ? (
             <Text as="div" size="caption" tone="attention" className="pairing-note">
-              {tr('Not in an account: phones connect only over Wi-Fi or Tailscale until a signed-in phone adds it to its account.')}
+              {tr(`No network address found and “Reach from anywhere” is off. Connect to Wi-Fi or turn it on.`)}
             </Text>
-          ) : null}
-          {cloud?.enabled !== true ? (
-            <Text as="div" size="caption" tone="attention" className="pairing-note">
-              {code.info.urls.length === 0
-                ? tr(`No network address found and “Reach from anywhere” is off. Connect to Wi-Fi or turn it on.`)
-                : tr('“Reach from anywhere” is off, so the phone only reaches {name} on the same network.').replaceAll('{name}', () => name)}
+          ) : (
+            <Text as="div" size="caption" tone="secondary" className="pairing-note">
+              {tr('Phones then connect only over Wi-Fi or Tailscale.')}
             </Text>
-          ) : null}
+          )}
           <HStack gap={4}>
             {expiresAt ? (
               <Text size="caption2" tone="tertiary">

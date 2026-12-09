@@ -15,8 +15,8 @@ import type { HostSetupStage } from './analytics'
 export const devPort = process.env.CODYNC_PORT ? Number(process.env.CODYNC_PORT) : null
 export const port = devPort ?? identity.port
 export const dataDir = process.env.CODYNC_HOME ?? join(homedir(), identity.dataFolder)
-if (identity.environment === 'dev' && (port === 19222 || resolve(dataDir) === resolve(homedir(), '.codync'))) {
-  throw new Error('Codync Dev requires its own host port and data directory.')
+if (identity.environment === 'dev' && (port === 19422 || resolve(dataDir) === resolve(homedir(), '.nimbus-host'))) {
+  throw new Error('Nimbus Dev requires its own host port and data directory.')
 }
 export const baseURL = `http://127.0.0.1:${port}`
 

@@ -1,42 +1,21 @@
-import { useEffect } from 'react'
-import type { Link, Screen } from '@shared/analytics'
-import { AnalyticsQueue } from '../lib/analytics-queue'
+import type { AnalyticsEvent, Link, Screen } from '@shared/analytics'
 
-/** This window's app-level analytics; `AppModel` connects it to this computer's host once it answers. */
-export const analytics = new AnalyticsQueue()
-
-/** A screen, sheet or tab is shown: once when it appears, and again when `key` changes. */
-export function useScreenViewed(screen: Screen | null, key: unknown = null) {
-  useEffect(() => {
-    if (screen) analytics.track({ event: 'screen_viewed', screen })
-  }, [screen, key])
+/** Analytics are disabled in Nimbus builds. */
+export const analytics = {
+  connect(_send: ((event: AnalyticsEvent) => Promise<void>) | null) {},
+  track(_event: AnalyticsEvent) {},
 }
 
-let headingMarkReported = false
+/** Analytics are disabled in Nimbus builds. */
+export function useScreenViewed(_screen: Screen | null, _key: unknown = null) {}
 
-/** `threads_heading_mark`, once per app session: a folded Threads heading shows coral (`coral`: from whose thread, and
- * whether its computer shows bot threads' status; null while none does). */
-export function useHeadingMarkReported(coral: { source: 'user' | 'bot'; botStatus: boolean } | null) {
-  const source = coral?.source
-  const botStatus = coral?.botStatus
-  useEffect(() => {
-    if (headingMarkReported || source === undefined || botStatus === undefined) return
-    headingMarkReported = true
-    analytics.track({ event: 'threads_heading_mark', source, bot_status: botStatus })
-  }, [source, botStatus])
-}
+/** Analytics are disabled in Nimbus builds. */
+export function useHeadingMarkReported(_coral: { source: 'user' | 'bot'; botStatus: boolean } | null) {}
 
-let markdownMarkerReported = false
+/** Analytics are disabled in Nimbus builds. */
+export function reportMarkdownMarker() {}
 
-/** `markdown_marker_shown`, once per app session: a reply showed a `**` as it is beside a code span. */
-export function reportMarkdownMarker() {
-  if (markdownMarkerReported) return
-  markdownMarkerReported = true
-  analytics.track({ event: 'markdown_marker_shown' })
-}
-
-/** Opens an outbound link in the browser, counted by what it leads to. */
-export function openLink(url: string, link: Link) {
-  analytics.track({ event: 'link_opened', link })
+/** Opens an outbound link in the browser. */
+export function openLink(url: string, _link: Link) {
   window.codync.app.openExternal(url)
 }

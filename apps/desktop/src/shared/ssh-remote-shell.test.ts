@@ -60,11 +60,11 @@ test('the PowerShell command survives the quotes sshd puts around it', () => {
 
 test('development on Windows uses only its own host and data folder', () => {
   for (const shell of ['cmd', 'powershell'] as const) {
-    const command = remoteInfoCommand(19223, '.codync-dev', shell)
+    const command = remoteInfoCommand(19423, '.nimbus-host-dev', shell)
     assert.match(command, /Programs\\codync-desktop-dev\\resources\\codync-host\.exe/)
     assert.match(command, /CODYNC_HOME/)
-    assert.match(command, /\.codync-dev/)
-    assert.match(command, /info --json --port 19223/)
+    assert.match(command, /\.nimbus-host-dev/)
+    assert.match(command, /info --json --port 19423/)
     // Never the production host: its data folder is a different computer's.
     assert.doesNotMatch(command, /Programs\\codync-desktop\\resources/)
   }

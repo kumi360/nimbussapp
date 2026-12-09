@@ -16,7 +16,7 @@ const locations = [
   '/usr/local/bin',
   '/home/linuxbrew/.linuxbrew/bin',
   '/user home/.local/bin',
-  '/Applications/Codync.app/Contents/Resources',
+  '/Applications/Nimbus.app/Contents/Resources',
 ]
 
 function probe(installed: string[]) {
@@ -65,7 +65,7 @@ for (const installed of ['mac', 'linux', 'production-only'] as const) {
     const root = mkdtempSync(join(tmpdir(), 'codync-dev-ssh-'))
     try {
       const home = join(root, 'user home')
-      const mac = join(root, 'Applications/Codync Dev.app/Contents/Resources/codync-host')
+      const mac = join(root, 'Applications/Nimbus Dev.app/Contents/Resources/codync-host')
       const linux = join(home, '.local/bin/codync-dev-host')
       const prod = join(home, '.local/bin/codync-host')
       for (const bin of [prod, ...(installed === 'mac' ? [mac] : installed === 'linux' ? [linux] : [])]) {
@@ -73,7 +73,7 @@ for (const installed of ['mac', 'linux', 'production-only'] as const) {
         writeFileSync(bin, '#!/bin/sh\nprintf "%s\\n" "$0" "$CODYNC_HOME" "$@"\n')
         chmodSync(bin, 0o755)
       }
-      const command = remoteInfoCommand(19223, '.codync-dev')
+      const command = remoteInfoCommand(19423, '.nimbus-host-dev')
         .replace(/^sh -lc '/, '').replace(/'$/, '')
         .replaceAll('/Applications/', `${root}/Applications/`)
       const result = spawnSync('/bin/sh', ['-c', command], {
@@ -81,7 +81,7 @@ for (const installed of ['mac', 'linux', 'production-only'] as const) {
       })
       assert.equal(result.status, installed === 'production-only' ? 127 : 0)
       if (installed !== 'production-only') {
-        assert.deepEqual(result.stdout.trim().split('\n'), [installed === 'mac' ? mac : linux, join(home, '.codync-dev'), 'info', '--json', '--port', '19223'])
+        assert.deepEqual(result.stdout.trim().split('\n'), [installed === 'mac' ? mac : linux, join(home, '.nimbus-host-dev'), 'info', '--json', '--port', '19423'])
       }
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -142,7 +142,7 @@ for (const master of ['no', 'auto', 'yes', 'autoask']) {
       assert.equal(values.get('batchmode'), 'yes')
       assert.equal(values.get('localforward')?.replace(/[\[\]]/g, ''), '127.0.0.1:19333 127.0.0.1:19222')
       assert.ok(values.get('userknownhostsfile')?.includes(`${home}/.ssh/known_hosts`))
-      assert.ok(values.get('userknownhostsfile')?.includes(`${home}/.codync/ssh_known_hosts`))
+      assert.ok(values.get('userknownhostsfile')?.includes(`${home}/.nimbus-host/ssh_known_hosts`))
     })
   })
 }
@@ -168,7 +168,7 @@ for (const kind of ['info', 'tunnel', 'resolve'] as const) {
 }
 
 for (const [preferred, fallback] of [
-  ['/opt/homebrew/bin', '/Applications/Codync.app/Contents/Resources'],
+  ['/opt/homebrew/bin', '/Applications/Nimbus.app/Contents/Resources'],
 ]) {
   test(`SSH prefers ${preferred} over ${fallback}`, { skip: process.platform === 'win32' }, () => {
     const result = probe([preferred, fallback])

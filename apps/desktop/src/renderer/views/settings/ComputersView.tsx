@@ -83,19 +83,21 @@ export function ComputersView() {
 
         <CodyncCloudSection />
 
-        <div>
-          <SectionHeader title="Other computers in your account">
-            {account.isSignedIn ? <IconButton title="Refresh" icon="arrow.clockwise" onClick={() => void cloud.refresh()} /> : null}
-          </SectionHeader>
-          {!account.isSignedIn ? (
-            <Text as="div" size="callout" tone="secondary">{tr(`Sign in to see the other computers in your account.`)}</Text>
-          ) : others.length === 0 ? (
-            <Text as="div" size="callout" tone="secondary">{tr(`No other computers in your account yet.`)}</Text>
-          ) : null}
-          {others.map((computer) => (
-            <AccountComputerRow key={computer.computerId} computer={computer} olderCopy={cloud.isOlderCopy(computer)} onRemove={() => setRemoving(computer)} />
-          ))}
-        </div>
+        {account.isConfigured ? (
+          <div>
+            <SectionHeader title="Other computers in your account">
+              {account.isSignedIn ? <IconButton title="Refresh" icon="arrow.clockwise" onClick={() => void cloud.refresh()} /> : null}
+            </SectionHeader>
+            {!account.isSignedIn ? (
+              <Text as="div" size="callout" tone="secondary">{tr(`Sign in to see the other computers in your account.`)}</Text>
+            ) : others.length === 0 ? (
+              <Text as="div" size="callout" tone="secondary">{tr(`No other computers in your account yet.`)}</Text>
+            ) : null}
+            {others.map((computer) => (
+              <AccountComputerRow key={computer.computerId} computer={computer} olderCopy={cloud.isOlderCopy(computer)} onRemove={() => setRemoving(computer)} />
+            ))}
+          </div>
+        ) : null}
       </VStack>
 
       <Sheet open={editing !== null} onClose={() => setEditing(null)} width={460}>
@@ -218,8 +220,8 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
             <IconButton title="Reconnect" icon="arrow.clockwise" onClick={() => store.restartStream()} />
             <IconButton title="Pair phone" icon="qrcode" selected={showPairing} disabled={!online} onClick={() => setShowPairing((s) => !s)} />
           </div>,
-          // Until the host gives its cloud status, there's no way to tell its relay or account.
-          ...(cloud
+          // Hide Codync Cloud / account rows when cloud accounts are disabled in this build.
+          ...(cloud && (account.isConfigured || cloud.enabled)
             ? [
                 <Switch key="cloud" className="settings-appear" on={cloud.enabled} disabled={busy || !manageable || (asksAccount && !cloud.enabled && !account.isReady)} onChange={setReach}>
                   <span className="settings-stack">

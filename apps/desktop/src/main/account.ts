@@ -25,7 +25,7 @@ interface Config {
   cloudURL: string | null
 }
 
-export const isMainEnvironment = () => identity.releaseUpdates
+export const isMainEnvironment = () => identity.environment === 'main'
 
 /** `CODYNC_CLERK_PUBLISHABLE_KEY` / `CODYNC_CLOUD_URL`, else the build's account config. */
 function loadConfig(): Config {
@@ -42,7 +42,7 @@ function loadConfig(): Config {
 function isCloudURL(raw: string) {
   try {
     const url = new URL(raw)
-    return url.protocol === 'https:' || (!identity.releaseUpdates && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname))
+    return url.protocol === 'https:' || (identity.environment !== 'main' && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname))
   } catch {
     return false
   }

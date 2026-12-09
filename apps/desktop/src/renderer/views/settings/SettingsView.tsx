@@ -3,16 +3,15 @@ import type { Screen } from '@shared/analytics'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
 import { islandLabel } from '@shared/island'
 import { VOICE_SHORTCUTS, VOICE_TAPS, type VoiceShortcut } from '@shared/voice-shortcut'
-import { Button, CardForm, CardSection, ChoicePicker, IconButton, ProgressBar, Switch, ValueRow } from '../../components/Controls'
+import { Button, CardForm, CardSection, ChoicePicker, ProgressBar, Switch, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { useModel } from '../../lib/observable'
 import { appLanguages, languageTitle } from '../../../shared/l10n'
 import { useTr } from '../../lib/use-language'
 import { DEFAULT_TEXT_SIZE, prefs, TEXT_SIZES, usePref } from '../../lib/prefs'
 import { useAccount } from '../../store/account'
-import { analytics, openLink, useScreenViewed } from '../../store/analytics'
+import { analytics, useScreenViewed } from '../../store/analytics'
 import { StoreContext, useApp } from '../../store/context'
 import { SwitchRow } from '../bots/parts'
 import { ComputerBadge } from '../ComputerBadge'
@@ -24,8 +23,6 @@ import { errorText, isMac, thisMac } from './parts'
 import { UsageSection } from './UsageLimits'
 import { VoiceChatSettingsView } from './VoiceChatSettingsView'
 import { ComputerAccessView } from '../computer-access/ComputerAccessView'
-import { FormSheet } from '../marketplace/pieces'
-import { AnalyticsSheet } from './AnalyticsSheet'
 import { BotTransferSection } from './BotTransferSection'
 
 /** The chat window's settings pages. Computers, Network and Usage are each an entry of the window's rail; the rest
@@ -147,36 +144,38 @@ function GeneralSettings() {
 
   return (
     <CardForm>
-      <CardSection title="Account" footer={account.errorMessage}>
-        <div className="settings-row">
-          <Icon name="person.crop.circle" size={26} color="var(--secondary)" />
-          <VStack grow className="settings-stack">
-            <Text truncate>
-              {account.isSignedIn ? (account.user?.email ?? tr(`Signed in`)) : tr(`Not signed in`)}
-            </Text>
-            <Text size="caption" tone="secondary">
-              {account.isSignedIn ? tr(`Reach your computers from anywhere`) : tr(`Sign in to reach your computers from anywhere`)}
-            </Text>
-          </VStack>
-          {account.isSignedIn ? (
-            <Button kind="secondary" onClick={() => void account.signOut()} disabled={account.isBusy}>
-              {account.isBusy ? 'Please wait…' : 'Sign out'}
-            </Button>
-          ) : (
-            <>
-              <Button kind="secondary" onClick={() => void account.signIn('apple')} disabled={account.isBusy}>
-                Apple
+      {account.isConfigured ? (
+        <CardSection title="Account" footer={account.errorMessage}>
+          <div className="settings-row">
+            <Icon name="person.crop.circle" size={26} color="var(--secondary)" />
+            <VStack grow className="settings-stack">
+              <Text truncate>
+                {account.isSignedIn ? (account.user?.email ?? tr(`Signed in`)) : tr(`Not signed in`)}
+              </Text>
+              <Text size="caption" tone="secondary">
+                {account.isSignedIn ? tr(`Reach your computers from anywhere`) : tr(`Sign in to reach your computers from anywhere`)}
+              </Text>
+            </VStack>
+            {account.isSignedIn ? (
+              <Button kind="secondary" onClick={() => void account.signOut()} disabled={account.isBusy}>
+                {account.isBusy ? 'Please wait…' : 'Sign out'}
               </Button>
-              <Button kind="secondary" onClick={() => void account.signIn('google')} disabled={account.isBusy}>
-                Google
-              </Button>
-              <Button kind="secondary" onClick={() => void account.signIn('github')} disabled={account.isBusy}>
-                GitHub
-              </Button>
-            </>
-          )}
-        </div>
-      </CardSection>
+            ) : (
+              <>
+                <Button kind="secondary" onClick={() => void account.signIn('apple')} disabled={account.isBusy}>
+                  Apple
+                </Button>
+                <Button kind="secondary" onClick={() => void account.signIn('google')} disabled={account.isBusy}>
+                  Google
+                </Button>
+                <Button kind="secondary" onClick={() => void account.signIn('github')} disabled={account.isBusy}>
+                  GitHub
+                </Button>
+              </>
+            )}
+          </div>
+        </CardSection>
+      ) : null}
       <CardSection title="Appearance">
         <ValueRow label="Theme">
           <ChoicePicker selection={appearance} options={[...APPEARANCES]} onChange={(value) => void window.codync.app.setAppearance(value).then(setAppearance)} />
@@ -258,46 +257,8 @@ function GeneralSettings() {
           Open at login
         </Switch>
       </CardSection>
-      <PrivacySettings />
       <BotTransferSection />
-      {/* One row a link, as the card's other rows: the card is their fill, so they need none of their own. */}
-      <CardSection title="Support">
-        {([
-          ['Help & documentation', 'https://github.com/leepokai/codync#readme', 'docs'],
-          ['Report an issue', 'https://github.com/leepokai/codync/issues', 'issues'],
-          ['Get Codync for mobile', 'https://apps.apple.com/app/id6760984418', 'app_store'],
-        ] as const).map(([label, url, kind]) => (
-          <button key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
-            <Text grow>{tr(label)}</Text>
-            <Icon name="arrow.up.right.square" size={12} color="var(--tertiary)" />
-          </button>
-        ))}
-      </CardSection>
     </CardForm>
-  )
-}
-
-/** Product analytics on this computer's host; only the computer itself may change it. */
-function PrivacySettings() {
-  const app = useApp()
-  const local = useModel(app.local)
-  const running = local !== null && local.connection.kind === 'online'
-  const [about, setAbout] = useState(false)
-  const tr = useTr()
-  const setShared = (on: boolean) => void local?.setAnalytics(on).catch((e: unknown) => app.setError(errorText(e)))
-  return (
-    <>
-      <CardSection title="Privacy" footer="Which features you use, never your messages, code or files. Helps us spot bugs sooner and make Codync better for you.">
-        <HStack gap={4}>
-          <span className={running ? undefined : 'settings-off'}>{tr('Share usage analytics')}</span>
-          <IconButton title="About usage analytics" icon="info.circle" onClick={() => setAbout(true)} />
-          <Switch on={local?.analytics === true} onChange={setShared} disabled={!running} label="Share usage analytics" className="settings-privacy-switch" />
-        </HStack>
-      </CardSection>
-      <FormSheet open={about} onClose={() => setAbout(false)}>
-        <AnalyticsSheet />
-      </FormSheet>
-    </>
   )
 }
 
@@ -332,13 +293,13 @@ function UpdateSettings() {
   const app = useApp()
   const updates = useUpdates()
   if (!updates) return null
-  const footer = updates.supported ? null : 'Updates are available in release builds.'
+  const footer = updates.supported ? null : 'Automatic updates are disabled in this build.'
   const lastChecked = updates.lastCheck
     ? `Last checked ${new Date(updates.lastCheck).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
     : null
   return (
     <CardForm>
-      <CardSection title="Codync" footer={footer}>
+      <CardSection title="Nimbus" footer={footer}>
         {[
           <ValueRow key="version" label="Version" detail={appUpdateDetail(updates.availableVersion, app.local?.hello?.keepsWork === true, lastChecked)}>
             <HStack as="span" gap={10}>

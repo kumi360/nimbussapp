@@ -189,7 +189,7 @@ function registerIPC(tray: Tray) {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   ipcMain.handle('app:saveExport', async (e) => {
-    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: BOT_EXPORT })
+    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `nimbus-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: BOT_EXPORT })
     return result.canceled ? null : (result.filePath ?? null)
   })
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
@@ -217,12 +217,25 @@ function registerIPC(tray: Tray) {
     for (const device of devices.devices) await host.call('revokeDevice', { key: device.key }).catch((error: unknown) => console.error('reset: could not revoke a device', error))
     await account.signOutAll()
     if (!(await host.uninstall())) throw new Error('The host could not be safely uninstalled. Data was preserved.')
-    // Codync Screen is a login item of its own, which deleting the data leaves behind.
+    // Nimbus Screen is a login item of its own, which deleting the data leaves behind.
     setScreenAgent(false)
     const { rm } = await import('node:fs/promises')
+    const { homedir } = await import('node:os')
+    const { resolve } = await import('node:path')
     const { dataDir } = await import('./host-controller')
-    await rm(dataDir, { recursive: true, force: true })
-    await rm(app.getPath('userData'), { recursive: true, force: true })
+    const userData = resolve(app.getPath('userData'))
+    const hostData = resolve(dataDir)
+    const protectedDirs = new Set([
+      resolve(app.getPath('appData'), 'Nimbus'),
+      resolve(app.getPath('appData'), 'OpenBot'),
+      resolve(app.getPath('appData'), 'OpenBot Dev'),
+      resolve(homedir(), '.nimbus'),
+    ])
+    if (protectedDirs.has(userData) || protectedDirs.has(hostData)) {
+      throw new Error('Refused to delete a protected legacy data directory.')
+    }
+    await rm(hostData, { recursive: true, force: true })
+    await rm(userData, { recursive: true, force: true })
     app.relaunch()
     quitLifecycle.beginQuit()
     app.exit(0)

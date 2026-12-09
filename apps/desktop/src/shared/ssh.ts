@@ -89,7 +89,7 @@ export interface SSHConfigHosts {
 /** Needs sudo, so Install can't run it: keeps a Linux host running while no one is logged in. */
 export const SSH_LINGER_COMMAND = 'sudo loginctl enable-linger "$USER"'
 
-export const newSSHProfile = (remotePort = 19222): SSHProfile => ({
+export const newSSHProfile = (remotePort = 19422): SSHProfile => ({
   id: crypto.randomUUID(),
   host: '',
   port: null,

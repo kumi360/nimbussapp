@@ -94,22 +94,21 @@ export function AccountWelcomeView({ onContinue }: { onContinue: () => void }) {
           </VStack>
         </VStack>
         <VStack gap={10} className="welcome-actions" style={rise(beat >= 4)}>
-          <ProviderButton provider="apple" mark={<Icon name="apple.logo" size={20} />} title="Continue with Apple" />
-          <ProviderButton provider="google" kind="secondary" mark={<img src={googleLogo} alt="" width={20} height={20} />} title="Continue with Google" />
-          <ProviderButton provider="github" kind="secondary" mark={<Icon name="github.logo" size={20} />} title="Continue with GitHub" />
           {account.isConfigured ? (
-            <button className="welcome-continue" onClick={onContinue}>
-              <VStack as="span" align="center" gap={2}>
-                <Text size="footnote" weight="medium">{tr('Continue without an account')}</Text>
-                <Text size="caption2" tone="secondary">{tr('Phones then connect only over Wi-Fi or Tailscale.')}</Text>
-              </VStack>
-            </button>
+            <>
+              <ProviderButton provider="apple" mark={<Icon name="apple.logo" size={20} />} title="Continue with Apple" />
+              <ProviderButton provider="google" kind="secondary" mark={<img src={googleLogo} alt="" width={20} height={20} />} title="Continue with Google" />
+              <ProviderButton provider="github" kind="secondary" mark={<Icon name="github.logo" size={20} />} title="Continue with GitHub" />
+              <button className="welcome-continue" onClick={onContinue}>
+                <VStack as="span" align="center" gap={2}>
+                  <Text size="footnote" weight="medium">{tr('Continue without an account')}</Text>
+                  <Text size="caption2" tone="secondary">{tr('Phones then connect only over Wi-Fi or Tailscale.')}</Text>
+                </VStack>
+              </button>
+            </>
           ) : (
-            <Button kind="secondary" onClick={onContinue} className="welcome-button">{onThis}</Button>
+            <Button onClick={onContinue} className="welcome-button">{onThis}</Button>
           )}
-          {!account.isConfigured ? (
-            <Text as="div" size="footnote" tone="tertiary">{tr(deviceName === 'Mac' ? "Sign-in isn't configured in this build. You can still use Codync on this Mac." : "Sign-in isn't configured in this build. You can still use Codync on this computer.")}</Text>
-          ) : null}
           {account.errorMessage ? <Text as="div" size="footnote" tone="attention">{account.errorMessage}</Text> : null}
         </VStack>
       </VStack>

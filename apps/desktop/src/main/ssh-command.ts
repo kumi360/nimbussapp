@@ -3,7 +3,7 @@ import type { RemoteShell, SSHProfile } from '../shared/ssh.ts'
 import type { Resolved } from './ssh-parse.ts'
 
 // Preserve the login shell's PATH, then try the supported installers and the Mac app bundle.
-const REMOTE_PATH = '$PATH:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.local/bin:/Applications/Codync.app/Contents/Resources'
+const REMOTE_PATH = '$PATH:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.local/bin:/Applications/Nimbus.app/Contents/Resources'
 
 /** Where the Windows installer puts the desktop app, with the bundled `codync-host.exe` in its resources. */
 const WINDOWS_RESOURCES = 'Programs\\codync-desktop\\resources'
@@ -21,27 +21,27 @@ export const remoteShell = (stdout: string): RemoteShell =>
 
 /** A Mac or Linux computer: the login shell's PATH, or the development host's two fixed locations. */
 const posixInfoCommand = (port: number, dev: boolean) => dev
-  ? `sh -lc 'export CODYNC_HOME="$HOME/.codync-dev"; if [ -x "/Applications/Codync Dev.app/Contents/Resources/codync-host" ]; then exec "/Applications/Codync Dev.app/Contents/Resources/codync-host" info --json --port ${port}; elif [ -x "$HOME/.local/bin/codync-dev-host" ]; then exec "$HOME/.local/bin/codync-dev-host" info --json --port ${port}; else exit 127; fi'`
+  ? `sh -lc 'export CODYNC_HOME="$HOME/.nimbus-host-dev"; if [ -x "/Applications/Nimbus Dev.app/Contents/Resources/codync-host" ]; then exec "/Applications/Nimbus Dev.app/Contents/Resources/codync-host" info --json --port ${port}; elif [ -x "$HOME/.local/bin/codync-dev-host" ]; then exec "$HOME/.local/bin/codync-dev-host" info --json --port ${port}; else exit 127; fi'`
   : `sh -lc 'PATH="${REMOTE_PATH}" codync-host info --json --port ${port}'`
 
 /** cmd.exe: the app's own folder after the user's PATH, and a missing host exits 127, as a POSIX shell's would. */
 const cmdInfoCommand = (port: number, dev: boolean) => {
   if (!dev) return `set "PATH=%PATH%;%LOCALAPPDATA%\\${WINDOWS_RESOURCES}" && (where codync-host >nul 2>nul || exit 127) && codync-host info --json --port ${port}`
   const exe = `%LOCALAPPDATA%\\${WINDOWS_DEV_RESOURCES}\\codync-host.exe`
-  return `set "CODYNC_HOME=%USERPROFILE%\\.codync-dev" && (if not exist "${exe}" exit 127) && "${exe}" info --json --port ${port}`
+  return `set "CODYNC_HOME=%USERPROFILE%\\.nimbus-host-dev" && (if not exist "${exe}" exit 127) && "${exe}" info --json --port ${port}`
 }
 
 /** PowerShell: single quotes only, so the double quotes sshd puts around the command can't end a string of ours. */
 const powershellInfoCommand = (port: number, dev: boolean) => {
   const report = `info --json --port ${port}; exit $LASTEXITCODE`
   if (!dev) return `$env:PATH = $env:PATH + ';' + $env:LOCALAPPDATA + '\\${WINDOWS_RESOURCES}'; if (-not (Get-Command codync-host -ErrorAction SilentlyContinue)) { exit 127 }; codync-host ${report}`
-  return `$env:CODYNC_HOME = $env:USERPROFILE + '\\.codync-dev'; $exe = $env:LOCALAPPDATA + '\\${WINDOWS_DEV_RESOURCES}\\codync-host.exe'; if (-not (Test-Path $exe)) { exit 127 }; & $exe ${report}`
+  return `$env:CODYNC_HOME = $env:USERPROFILE + '\\.nimbus-host-dev'; $exe = $env:LOCALAPPDATA + '\\${WINDOWS_DEV_RESOURCES}\\codync-host.exe'; if (-not (Test-Path $exe)) { exit 127 }; & $exe ${report}`
 }
 
 /** The caller validates the port before constructing the remote shell command. */
-export const remoteInfoCommand = (port: number, folder = '.codync', shell: RemoteShell = 'posix') => {
+export const remoteInfoCommand = (port: number, folder = '.nimbus-host', shell: RemoteShell = 'posix') => {
   // Only the fixed development folder is accepted; no arbitrary input enters this shell command.
-  const dev = folder === '.codync-dev'
+  const dev = folder === '.nimbus-host-dev'
   switch (shell) {
     case 'cmd':
       return cmdInfoCommand(port, dev)
@@ -52,7 +52,6 @@ export const remoteInfoCommand = (port: number, folder = '.codync', shell: Remot
   }
 }
 
-const INSTALL_SCRIPT = 'https://raw.githubusercontent.com/leepokai/Codync/main/packaging/install.sh'
 /** The service step prints this when linger is off and turning it on needs sudo (`SSH_LINGER_COMMAND`). */
 export const LINGER_NEEDED = 'codync-linger-needed'
 
@@ -64,15 +63,11 @@ export const installSteps = [
 export type InstallStep = typeof installSteps[number]['kind']
 
 /**
- * POSIX only: Windows ships the host inside the desktop app, so there is nothing to install over SSH there.
- * The released host into `~/.local/bin` (where `remoteInfoCommand` looks), then its service on the profile's
- * validated port. Linux keeps a user's services running after logout only with linger, which usually needs
- * sudo: the service step tries without it and prints `LINGER_NEEDED` when that fails.
+ * Remote download from upstream is disabled in Nimbus builds; only starting an already-installed host is allowed.
  */
 export const remoteInstallCommand = (step: InstallStep, port: number) => step === 'download'
-  // Read whole first: piped straight in, a failed download would be an empty script that "succeeds".
-  ? `sh -lc 'script=$(curl -fsSL ${INSTALL_SCRIPT}) && printf "%s\\n" "$script" | CODYNC_BIN_DIR="$HOME/.local/bin" sh -s -- --host-only'`
-  : `sh -lc 'PATH="$HOME/.local/bin:$PATH"; codync-host install --port ${port} && { [ "$(uname -s)" != Linux ] || [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || loginctl --no-ask-password enable-linger 2>/dev/null || echo ${LINGER_NEEDED}; }'`
+  ? `sh -lc 'echo "Remote upstream host download is disabled in Nimbus; install Nimbus on this computer instead." >&2; exit 1'`
+  : `sh -lc 'PATH="$HOME/.local/bin:/Applications/Nimbus.app/Contents/Resources:$PATH"; codync-host install --port ${port} && { [ "$(uname -s)" != Linux ] || [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || loginctl --no-ask-password enable-linger 2>/dev/null || echo ${LINGER_NEEDED}; }'`
 
 /** Whether the service step said linger needs the user (`LINGER_NEEDED`). */
 export const needsLinger = (stdout: string) => stdout.split(/\r?\n/).some((line) => line.trim() === LINGER_NEEDED)
@@ -84,10 +79,10 @@ export function installOutput(stdout: string, stderr: string, count = 6) {
   return (err.length > 0 ? err : lines(stdout)).slice(-count).join('\n')
 }
 
-/** Codync's own known_hosts file in `dir`, this app's host data folder (`~/.codync`, or a development sandbox's). */
+/** Nimbus's own known_hosts file in `dir`, this app's host data folder (`~/.nimbus-host`, or a development sandbox's). */
 export const codyncKnownHosts = (dir: string) => `${dir.replaceAll('\\', '/')}/ssh_known_hosts`
 
-export const knownHostsFiles = (h: string, dir = `${h}/.codync`) => [`${h.replaceAll('\\', '/')}/.ssh/known_hosts`, codyncKnownHosts(dir)]
+export const knownHostsFiles = (h: string, dir = `${h}/.nimbus-host`) => [`${h.replaceAll('\\', '/')}/.ssh/known_hosts`, codyncKnownHosts(dir)]
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -178,7 +173,7 @@ const commandArguments = (p: SSHProfile, h: string, kex: string | null, dir: str
 /** `kex`: `pqKexAlgorithms` for the host, required so no sign-in misses the post-quantum key exchange. */
 export const probeArguments = (p: SSHProfile, h: string, kex: string | null, dir?: string) => commandArguments(p, h, kex, dir, REMOTE_PROBE)
 
-export const infoArguments = (p: SSHProfile, h: string, kex: string | null, folder = '.codync', dir = `${h}/${folder}`, shell: RemoteShell = 'posix') =>
+export const infoArguments = (p: SSHProfile, h: string, kex: string | null, folder = '.nimbus-host', dir = `${h}/${folder}`, shell: RemoteShell = 'posix') =>
   commandArguments(p, h, kex, dir, remoteInfoCommand(p.remotePort, folder, shell))
 
 export const installArguments = (p: SSHProfile, step: InstallStep, h: string, kex: string | null, dir?: string) =>

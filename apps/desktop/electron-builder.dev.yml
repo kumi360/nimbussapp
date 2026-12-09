@@ -1,39 +1,38 @@
 # Overrides applied by tools/dev-builder.cjs (arrays replace, never merge).
-appId: com.pokai.Codync.dev
-productName: Codync Dev
+appId: app.nimbus.mac.dev
+productName: Nimbus Dev
 # Linux package managers and Windows installer caches also key on package.json's name.
 extraMetadata:
   name: codync-desktop-dev
-  productName: Codync Dev
-  desktopName: codync-dev.desktop
+  productName: Nimbus Dev
+  desktopName: nimbus-dev.desktop
 protocols:
-  - name: Codync Dev
-    schemes: [codync-dev, com.pokai.Codync.dev]
+  - name: Nimbus Dev
+    schemes: [nimbus-dev, app.nimbus.mac.dev]
 publish: null
 mac:
-  # Codync Dev only runs on the Apple silicon Mac that built it and the Mac mini
-  # (tools/install-dev-mac-mini.sh): an app folder for its architecture, signed
-  # without Apple's timestamp server (one round trip per file, about 5 minutes a build; only
-  # notarized builds need it).
-  target: [dir]
+  target:
+    - target: dir
+      arch: arm64
+  identity: null
   timestamp: none
   signIgnore:
-    - CodyncDevScreen\.app/Contents/Helpers/cua-driver$
-  artifactName: codync-dev-macos.${ext}
+    - NimbusDevScreen\.app/Contents/Helpers/cua-driver$
+  artifactName: nimbus-dev-macos.${ext}
   notarize: false
   extraFiles:
-    - from: build/native/CodyncDevScreen.app
-      to: Library/LoginItems/CodyncDevScreen.app
-    - from: resources/mac/com.pokai.Codync.dev.screen.plist
-      to: Library/LaunchAgents/com.pokai.Codync.dev.screen.plist
+    - from: build/native/NimbusDevScreen.app
+      to: Library/LoginItems/NimbusDevScreen.app
+    - from: resources/mac/app.nimbus.mac.dev.screen.plist
+      to: Library/LaunchAgents/app.nimbus.mac.dev.screen.plist
 dmg:
-  artifactName: codync-dev-macos.dmg
+  artifactName: nimbus-dev-macos.dmg
 linux:
   executableName: codync-dev
   artifactName: codync-dev-linux-${arch}.${ext}
   desktop:
     entry:
-      StartupWMClass: Codync Dev
+      StartupWMClass: Nimbus Dev
 win:
   artifactName: codync-dev-windows-${arch}.${ext}
   extraResources:

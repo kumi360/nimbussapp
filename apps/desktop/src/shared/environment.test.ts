@@ -2,16 +2,24 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { environmentProfile, hostEnvironmentError } from './environment.ts'
 
-test('development installations cannot share production resources or update feed', () => {
+test('development installations cannot share production resources and self-updates are disabled', () => {
   const prod = environmentProfile('main')
   const dev = environmentProfile('dev')
-  assert.equal(prod.appId, 'com.pokai.Codync')
-  assert.equal(prod.port, 19222)
-  assert.equal(prod.dataFolder, '.codync')
-  assert.equal(prod.hostLabel, 'com.pokai.codync.host')
+  assert.equal(prod.name, 'Nimbus')
+  assert.equal(prod.userDataFolder, 'Nimbus Desktop')
+  assert.equal(prod.appId, 'app.nimbus.mac')
+  assert.equal(prod.scheme, 'nimbus')
+  assert.equal(prod.port, 19422)
+  assert.equal(prod.dataFolder, '.nimbus-host')
+  assert.equal(prod.hostLabel, 'app.nimbus.mac.host')
+  assert.equal(prod.screenLabel, 'app.nimbus.mac.screen')
+  assert.equal(prod.screenName, 'NimbusScreen')
   assert.equal(prod.supervisor, 'codync-hostw.exe')
-  for (const key of Object.keys(prod) as (keyof typeof prod)[]) assert.notEqual(dev[key], prod[key], key)
+  assert.equal(prod.releaseUpdates, false)
   assert.equal(dev.releaseUpdates, false)
+  for (const key of (Object.keys(prod) as (keyof typeof prod)[]).filter((k) => k !== 'releaseUpdates')) {
+    assert.notEqual(dev[key], prod[key], key)
+  }
 })
 
 test('a development app rejects production and old unidentified hosts', () => {

@@ -150,16 +150,21 @@ function phrase(text: string, primary: Record<string, string>, fallback: Record<
   return hit(text, primary, fallback) ?? templated(text, primary, fallback)
 }
 
+/** Visible product name rewrite so upstream catalog keys never leak the Codync brand. */
+function rebrand(text: string): string {
+  return text.replace(/\bCodync\b/g, 'Nimbus')
+}
+
 /** Exact chrome phrases, including a label whose JSX kept the surrounding spaces. */
 export function translate(text: string, preference: AppLanguage, system: string | boolean = 'en'): string {
   const language = resolvedLanguage(preference, system)
-  if (language === 'en') return text
+  if (language === 'en') return rebrand(text)
   const primary = catalogs[language]
   const fallback = language === 'zh-Hant' ? hans : {}
   const direct = phrase(text, primary, fallback)
-  if (direct) return direct
+  if (direct) return rebrand(direct)
   const trimmed = text.trim()
-  return trimmed === text ? text : (phrase(trimmed, primary, fallback) ?? text)
+  return rebrand(trimmed === text ? text : (phrase(trimmed, primary, fallback) ?? text))
 }
 
 /** The computer's language tag (`en-GB`); `en` outside a window. */

@@ -6,10 +6,10 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { dataDir } from './host-controller'
-import { isWindowsShell, type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
-import { codyncKnownHosts, infoArguments, installArguments, installOutput, installSteps, keyscanArguments, knownHostsFiles, needsLinger, probeArguments, resolveArguments, tunnelArguments } from './ssh-command'
+import { type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
+import { codyncKnownHosts, infoArguments, keyscanArguments, knownHostsFiles, probeArguments, resolveArguments, tunnelArguments } from './ssh-command'
 import { authRefused, consistent, hostKeys, knownHostsLines, knownHostsName, parseConfig, readInfo, usesProxy } from './ssh-parse'
-import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, resolveConfig, run, scanHostKeys, signInKex, sshListens } from './ssh-process'
+import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, run, scanHostKeys, signInKex, sshListens } from './ssh-process'
 import { validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
 import { attemptStatus } from './ssh-attempt'
@@ -172,34 +172,9 @@ class SSHComputers {
     this.connect(id)
   }
 
-  /**
-   * Install on a `notInstalled` card: the released host and its service over SSH, then a connection. Only
-   * the production app: there's no released development host.
-   */
-  async install(id: string) {
-    const profile = this.profiles.find((p) => p.id === id)
-    if (!profile || this.status.get(id)?.kind !== 'notInstalled' || identity.environment !== 'main') return
-    // Windows has no host-only installer: the host comes with the desktop app, which the card says to install there.
-    if (isWindowsShell(this.shells.get(id))) return
-    const token: Token = { cancelled: false }
-    this.tasks.set(id, token)
-    this.needsLinger.delete(id)
-    // Leaves `notInstalled` before the first await, so a second install can't pass the guard above.
-    this.setStatus(id, { kind: 'installing', step: installSteps[0].title })
-    const kex = await signInKex(await resolveConfig(profile))
-    if (token.cancelled) return
-    for (const step of installSteps) {
-      this.setStatus(id, { kind: 'installing', step: step.title })
-      const result = await run(SSH, installArguments(profile, step.kind, home, kex, dataDir), undefined, step.timeout)
-      // Disconnected meanwhile; the remote step finishes on its own.
-      if (token.cancelled) return
-      if (result.status !== 0) {
-        this.tasks.delete(id)
-        return this.setStatus(id, { kind: 'notInstalled', failure: { output: installOutput(result.stdout, result.stderr) } })
-      }
-      if (needsLinger(result.stdout)) this.needsLinger.add(id)
-    }
-    this.connect(id)
+  /** Remote auto-install from upstream GitHub is disabled in Nimbus builds. */
+  async install(_id: string) {
+    return
   }
 
   // MARK: connecting

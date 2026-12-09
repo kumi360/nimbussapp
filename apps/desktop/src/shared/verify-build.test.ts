@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url)
 const verifyBuild = require('../../tools/verify-build.cjs')
 const { Arch } = require('electron-builder')
 
-const MAC_NATIVE = ['codync-host', 'codync-speech']
+const MAC_NATIVE = ['codync-host', 'codync-speech', 'NimbusDevScreen.app']
 
 function fixture(t: TestContext, platform = 'darwin', arch = Arch.x64) {
   const projectDir = mkdtempSync(join(tmpdir(), 'codync-verify-build-'))
@@ -18,7 +18,7 @@ function fixture(t: TestContext, platform = 'darwin', arch = Arch.x64) {
   writeFileSync(join(projectDir, 'resources/account-config.json'), JSON.stringify({ environment: 'dev' }))
   if (platform === 'win32') writeHost(projectDir, 0x8664)
   if (platform === 'darwin') for (const name of MAC_NATIVE) writeNative(projectDir, name, 'fixture')
-  return { electronPlatformName: platform, arch, packager: { projectDir, appInfo: { id: 'com.pokai.Codync.dev' } } }
+  return { electronPlatformName: platform, arch, packager: { projectDir, appInfo: { id: 'app.nimbus.mac.dev' } } }
 }
 
 /** A bundled Windows host with only the PE header fields the check reads. */

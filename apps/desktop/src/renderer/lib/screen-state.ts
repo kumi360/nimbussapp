@@ -21,7 +21,7 @@ const SETUP = 'On the computer, open Codync → Settings → Computer access. Pe
 export function screenGuidance(s: ScreenState, tr: (text: string) => string): string {
   if (s.platform === 'windows') return tr('Remote screen viewing is not available on Windows yet. Bots can still use apps on that computer.')
   const setup = tr(SETUP)
-  const name = s.permissionApp ?? 'Codync Screen'
+  const name = s.permissionApp ?? 'Nimbus Screen'
   if (!s.enabled) return fill(tr('Remote screen is off. {setup}'), { setup })
   if (!s.connected) return fill(tr('Codync Screen is not running. {setup}'), { setup })
   if (!s.capture || (s.platform === 'linux' && !s.input)) {

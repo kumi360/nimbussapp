@@ -4,11 +4,8 @@ import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
-import { openLink } from '../../store/analytics'
 
-const PRIVACY_POLICY = 'https://codync.dev/privacy'
-
-/** What sharing usage analytics sends; the same text as the kit's and the terminal UI's, true to the privacy policy. */
+/** What sharing usage analytics covers; analytics are disabled in Nimbus builds. */
 const details = [
   { icon: 'chart.bar', title: 'Features you use', detail: "Opening the app and its screens, setting up and pairing (and whether you allow notifications), creating or deleting a bot, sending a message (how many attachments, never the files), running a routine or a voice call, installing a connector. Each comes with the app version, the platform, and the bot's agent and model." },
   { icon: 'exclamationmark.triangle', title: 'Crashes and errors', detail: "When Codync crashes or an agent fails to answer: the kind of error and where in Codync's own code it happened. Never the error's message; file paths are cut down to Codync's own files." },
@@ -26,17 +23,7 @@ export function AnalyticsSheet() {
     <SheetPage>
       <ModalHeader icon="chart.bar" title={tr(`Usage analytics`)} />
       <CardForm>
-        <CardSection
-          footer={
-            <>
-              {tr('See the')}{' '}
-              <button className="settings-link" onClick={() => openLink(PRIVACY_POLICY, 'privacy')}>
-                {tr('Privacy Policy')}
-              </button>{' '}
-              {tr('for details.')}
-            </>
-          }
-        >
+        <CardSection>
           {details.map((d) => (
             <HStack key={d.title} align="flex-start" className="settings-row">
               <IconSlot width={20} className="settings-analytics-icon">

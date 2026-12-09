@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, clipboard, Menu, nativeImage, shell, Tray as ElectronTray } from 'electron'
+import { app, Menu, nativeImage, shell, Tray as ElectronTray } from 'electron'
 import type { TrayImage, TraySummary, TraySymbol, WindowCommand } from '../shared/ipc'
 import type { HostController } from './host-controller'
 import type { Updates } from './updates'
@@ -107,8 +107,7 @@ export class Tray {
           items.push({ label: this.tr('Rebuild Codync Dev with its development host.'), enabled: false })
           break
         }
-        items.push({ label: this.tr('Reinstall Codync or install the host with Homebrew.'), enabled: false })
-        items.push({ label: this.tr('Copy host install command'), icon: this.symbol('square.on.square'), click: () => clipboard.writeText('brew install leepokai/codync/codync-host') })
+        items.push({ label: 'Reinstall Nimbus to restore the bundled host.', enabled: false })
         break
       case 'notInstalled':
         items.push({ label: this.tr('Install host'), icon: this.symbol('arrow.down.circle'), click: () => void host.install() })
@@ -202,7 +201,7 @@ export class Tray {
       { label: this.tr('Automatically check for updates'), type: 'checkbox', checked: u.autoCheck, enabled: u.supported, click: () => updates.emit('setAutoCheck', !u.autoCheck) },
       { label: this.tr('Automatically download and install'), type: 'checkbox', checked: u.autoDownload, enabled: u.supported, click: () => updates.emit('setAutoDownload', !u.autoDownload) },
     ]
-    if (!u.supported) items.push({ label: this.tr('Updates are available in release builds.'), enabled: false })
+    if (!u.supported) items.push({ label: 'Automatic updates are disabled in this build.', enabled: false })
     items.push({ label: this.tr('Version {version}').replaceAll('{version}', app.getVersion()), enabled: false })
     if (u.lastCheck) items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', new Date(u.lastCheck).toLocaleString()), enabled: false })
     if (u.error) {

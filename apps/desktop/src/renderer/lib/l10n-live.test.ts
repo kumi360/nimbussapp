@@ -75,7 +75,7 @@ test('the update card names its action in the saved language', () => {
   // these same catalog files, so one entry reaches all three.
   lang = 'zh'
   assert.equal(trNow('Update now'), '立即更新')
-  assert.equal(trNow('Update Codync'), '更新 Codync')
+  assert.equal(trNow('Update Codync'), '更新 Nimbus')
   lang = 'ru'
   assert.equal(trNow('Update now'), 'Обновить сейчас')
   lang = 'en'

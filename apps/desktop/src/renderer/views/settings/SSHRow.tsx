@@ -1,7 +1,7 @@
 import { SSH_LINGER_COMMAND, isWindowsShell, type SSHProfile, type SSHStatus } from '@shared/ssh'
 import { Button, IconButton, Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { HStack, IconSlot, Spacer, VStack } from '../../components/Stack'
+import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { analytics } from '../../store/analytics'
 import { sshStatusDetail } from '@shared/ssh-startup'
@@ -12,9 +12,8 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
   const tr = useTr()
   const ssh = useSSH()
   const bridge = window.codync.ssh
-  // There's no released development host to install.
-  const dev = window.codync.appScheme === 'codync-dev'
-  // On Windows the host ships inside the desktop app, so Codync can't install it over SSH.
+  // Remote download from upstream is disabled in Nimbus builds.
+  const dev = window.codync.appScheme === 'nimbus-dev'
   const windows = status.kind === 'notInstalled' && isWindowsShell(status.shell)
   const named = (text: string) => tr(text).replaceAll('{name}', profile.host)
   const target = `${profile.user ? `${profile.user}@` : ''}${profile.host}${profile.port !== null ? `:${profile.port}` : ''}`
@@ -27,7 +26,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
       case 'notInstalled':
         if (dev) return named('Install Codync Dev on {name} and open it once. On Linux, install the development host as ~/.local/bin/codync-dev-host.')
         if (windows) return named('Install the Codync app on {name} and open it once: it brings codync-host with it.')
-        return named(status.failure ? "Couldn't install codync-host on {name}." : "codync-host isn't installed on {name}.")
+        return named('Install the Codync app on {name} and open it once: it brings codync-host with it.')
       default:
         return sshStatusDetail(status, attached, tr)
     }
@@ -69,14 +68,6 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
             </HStack>
           </VStack>
         ) : null}
-      </Reveal>
-      <Reveal show={status.kind === 'notInstalled' && !dev && !windows}>
-        <HStack gap={8} className="settings-row">
-          {status.kind === 'notInstalled' && status.failure?.output ? (
-            <span className="settings-code settings-output selectable">{status.failure.output}</span>
-          ) : <Spacer />}
-          <Button onClick={() => ssh.install(profile.id)}>Install</Button>
-        </HStack>
       </Reveal>
       <Reveal show={ssh.state.needsLinger.includes(profile.id)}>
         <VStack gap={6}>

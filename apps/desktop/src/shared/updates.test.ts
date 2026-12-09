@@ -8,12 +8,14 @@ import { updaterFixture } from './test-support/updater.ts'
 
 const release = { version: '2.11.3' }
 
-for (const options of [{ packaged: false }, { main: false }]) {
-  test(`development builds never check, download or install: ${JSON.stringify(options)}`, async () => {
+for (const options of [{ packaged: false }, { main: false }, { packaged: true, main: true, releaseUpdates: false }]) {
+  test(`disabled builds never check, download or install: ${JSON.stringify(options)}`, async () => {
     const f = updaterFixture(options)
     f.updates.check()
     await f.emit('update-downloaded', release)
     assert.equal(f.updates.state.supported, false)
+    assert.equal(f.updates.state.autoCheck, false)
+    assert.equal(f.updates.state.autoDownload, false)
     assert.equal(f.calls.check + f.calls.download + f.calls.install, 0)
     assert.equal(f.timers.size, 0)
   })
@@ -159,7 +161,7 @@ test('an older copy opened while the installer runs quits and reopens the app on
   const f = updaterFixture({ prefs: { updateInstalling: recent }, shipIt: { request: true, job: 'running' } })
   assert.equal(f.yieldsToInstall(), true)
   assert.deepEqual(f.preferences.get('updateInstalling'), recent)
-  assert.deepEqual(f.spawned.map((args) => args.slice(2)), [['com.pokai.Codync.ShipIt', '/Applications/Codync.app']])
+  assert.deepEqual(f.spawned.map((args) => args.slice(2)), [['app.nimbus.mac.ShipIt', '/Applications/Codync.app']])
 })
 
 test('the app relaunched by a chosen restart opens its own bundle once to come forward', () => {

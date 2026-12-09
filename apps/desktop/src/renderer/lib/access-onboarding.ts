@@ -26,12 +26,11 @@ export function resumedPage(pages: AccessPage[], saved: AccessPage, step: Comput
 
 /** Only list permissions that can actually be granted on this desktop. */
 export function accessPages(platform: string): { id: AccessPage; label: string }[] {
-  if (platform === 'win32') return [{ id: 'control', label: trNow('Computer control') }, { id: 'star', label: trNow('GitHub Star') }]
+  if (platform === 'win32') return [{ id: 'control', label: trNow('Computer control') }]
   return [
-    { id: 'helper', label: 'Codync Screen' },
+    { id: 'helper', label: 'Nimbus Screen' },
     ...(platform === 'darwin'
       ? [{ id: 'capture' as const, label: 'Screen recording' }, { id: 'input' as const, label: 'Control apps' }]
       : [{ id: 'portal' as const, label: 'Screen sharing & control' }]),
-    { id: 'star', label: 'GitHub Star' },
   ]
 }

@@ -23,7 +23,7 @@ export function CodyncVersionRow({ store }: { store: BotStore }) {
     <div className="settings-row settings-appear">
       <Icon name="arrow.down.circle" size={13} color="var(--secondary)" />
       <VStack grow className="settings-stack">
-        <Text>Codync <Text tone="secondary" tabular>{line.version}</Text></Text>
+        <Text>Nimbus <Text tone="secondary" tabular>{line.version}</Text></Text>
         {line.detail.length > 0 ? (
           <Text size="caption" tone={line.warns ? 'attention' : 'secondary'}>{line.detail.map((sentence) => tr(sentence)).join(' ')}</Text>
         ) : null}

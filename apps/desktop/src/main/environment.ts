@@ -18,16 +18,15 @@ if (buildConfig.environment !== 'main' && buildConfig.environment !== 'dev') thr
 export const identity = environmentProfile(buildConfig.environment)
 
 // Before the single-instance lock, preferences, account restore or Chromium session is created.
+// Production always uses `Nimbus Desktop` (never the legacy `Nimbus` Application Support folder).
 // A development run against its own host data (`CODYNC_HOME`, a worktree's sandbox) keeps all of
-// that there too, under its own name, so it runs beside the main checkout's Codync Dev.
-if (identity.environment === 'dev') {
-  const sandbox = app.isPackaged ? undefined : process.env.CODYNC_HOME
-  app.setName(sandbox ? sandboxLabel(identity.name, sandbox) : identity.name)
-  app.setPath('userData', sandbox ? join(sandbox, 'desktop') : join(app.getPath('appData'), identity.name))
+// that there too, under its own name, so it runs beside the main checkout's Nimbus Dev.
+const sandbox = identity.environment === 'dev' && !app.isPackaged ? process.env.CODYNC_HOME : undefined
+app.setName(sandbox ? sandboxLabel(identity.name, sandbox) : identity.name)
+app.setPath('userData', sandbox ? join(sandbox, 'desktop') : join(app.getPath('appData'), identity.userDataFolder))
+if (sandbox) {
   // A sandbox leaves no Safe Storage item in the system's credential store: Keychain (first switch), a Linux keyring
   // (second); Windows keeps its key in the sandbox. Its sealed files then protect nothing, like its host's key.
-  if (sandbox) {
-    app.commandLine.appendSwitch('use-mock-keychain')
-    app.commandLine.appendSwitch('password-store', 'basic')
-  }
+  app.commandLine.appendSwitch('use-mock-keychain')
+  app.commandLine.appendSwitch('password-store', 'basic')
 }

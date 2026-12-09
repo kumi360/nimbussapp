@@ -47,7 +47,7 @@ test('known chrome becomes Chinese and everything else stays', () => {
   assert.equal(translate('Siri and Dictation are disabled', 'zh', false), 'Siri 和听写已关闭')
   assert.equal(
     translate('the Codync cloud refused (403 forbidden): Sign in on the computer to use remote screen relay.', 'zh', false),
-    'Codync 云拒绝了（403 禁止）：请先在电脑上登录，才能使用远程屏幕中继。',
+    'Nimbus 云拒绝了（403 禁止）：请先在电脑上登录，才能使用远程屏幕中继。',
   )
   assert.equal(
     translate('Tip: double-tap the right ⌘ to talk from any app, then tap it once to send.', 'zh', false),
@@ -84,7 +84,7 @@ test('known chrome becomes Chinese and everything else stays', () => {
   )
   assert.equal(
     translate('Remote screen is off. On the computer, open Codync → Settings → Computer access. Permissions are set separately on each computer.', 'zh', false),
-    '远程屏幕已关闭。在电脑上打开 Codync → 设置 → 电脑访问。每台电脑的权限要单独设置。',
+    '远程屏幕已关闭。在电脑上打开 Nimbus → 设置 → 电脑访问。每台电脑的权限要单独设置。',
   )
   assert.equal(translate('Updates are available in release builds.', 'zh', false), '正式版才会提供更新。')
   assert.equal(translate('Privacy', 'zh', false), '隐私')
@@ -110,7 +110,8 @@ test('known chrome becomes Chinese and everything else stays', () => {
   assert.equal(translate('Installed', 'zh', false), '已安装')
   assert.equal(translate('3 installed', 'zh', false), '已安装 3 个')
   assert.equal(translate("Error: the host service isn't installed", 'zh', false), "Error: the host service isn't installed")
-  assert.equal(translate('Codync 2.47.0 is available', 'zh', false), 'Codync 2.47.0 已推出')
+  assert.equal(translate('Codync 2.47.0 is available', 'zh', false), 'Nimbus 2.47.0 已推出')
+  assert.equal(translate('Open Codync', 'en', false), 'Open Nimbus')
   assert.equal(translate('You have reached your limit.', 'zh', false), 'You have reached your limit.')
   assert.equal(translate('Not installed', 'zh', false), '未安装')
   assert.equal(translate('Set up', 'zh', false), '设置')

@@ -31,7 +31,7 @@ test('guidance names what is missing, in the phrases the apps already translate'
   assert.equal(screenGuidance(ready, same), 'Computer access is ready.')
   assert.match(screenGuidance({ ...ready, enabled: false }, same), /^Remote screen is off\. On the computer/)
   assert.match(screenGuidance({ ...ready, input: false }, same), /^Choose a screen and allow control/)
-  assert.match(screenGuidance({ ...ready, platform: 'macos', input: false }, same), /^Allow computer control for Codync Screen\./)
+  assert.match(screenGuidance({ ...ready, platform: 'macos', input: false }, same), /^Allow computer control for Nimbus Screen\./)
   assert.match(screenGuidance({ ...ready, platform: 'windows' }, same), /not available on Windows yet/)
 })
 

@@ -41,10 +41,11 @@ function remote(step: InstallStep, env: Record<string, string>) {
   }
 }
 
-test('the download step runs install.sh for the host only, into ~/.local/bin', { skip }, () => {
+test('the download step is disabled in Nimbus and never fetches upstream install.sh', { skip }, () => {
   const r = remote('download', {})
-  assert.equal(r.status, 0)
-  assert.equal(r.scriptArgs, `${join(r.home, '.local/bin')}\n--host-only\n`)
+  assert.notEqual(r.status, 0)
+  assert.equal(r.scriptArgs, null)
+  assert.ok(!remoteInstallCommand('download', 19422).includes('leepokai'))
 })
 
 test('a failed download fails the step instead of running an empty script', { skip }, () => {

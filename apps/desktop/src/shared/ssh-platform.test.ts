@@ -20,11 +20,11 @@ test('Windows uses native OpenSSH and normalizes quoted known_hosts paths', asyn
   assert.equal(sshTools('darwin').ssh, '/usr/bin/ssh')
   assert.equal(sshTools('linux').ssh, '/usr/bin/ssh')
   const home = 'C:\\Users\\Test User'
-  assert.deepEqual(knownHostsFiles(home), ['C:/Users/Test User/.ssh/known_hosts', 'C:/Users/Test User/.codync/ssh_known_hosts'])
+  assert.deepEqual(knownHostsFiles(home), ['C:/Users/Test User/.ssh/known_hosts', 'C:/Users/Test User/.nimbus-host/ssh_known_hosts'])
   const args = tunnelArguments(profile, 19333, home, null)
   const result = await run(sshTools().ssh, ['-G', '-F', process.platform === 'win32' ? 'NUL' : '/dev/null', ...args])
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /userknownhostsfile .*C:\/Users\/Test User\/\.ssh\/known_hosts.*C:\/Users\/Test User\/\.codync\/ssh_known_hosts/)
+  assert.match(result.stdout, /userknownhostsfile .*C:\/Users\/Test User\/\.ssh\/known_hosts.*C:\/Users\/Test User\/\.nimbus-host\/ssh_known_hosts/)
   assert.match(result.stdout, /stricthostkeychecking (true|yes)/)
   assert.match(result.stdout, /forwardagent no/)
   assert.match(result.stdout, /localforward (?:\[)?127\.0\.0\.1(?:\])?:19333 (?:\[)?127\.0\.0\.1(?:\])?:19222/)

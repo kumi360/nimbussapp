@@ -13,12 +13,9 @@ import { prefs, type HostController } from './host-controller'
 const { autoUpdater } = electronUpdater
 
 /**
- * The app's own updates (electron-updater, GitHub releases; packaged `main` builds only, so a
- * local `dev` build never replaces itself with a release). Codync
- * coordinates its background services before the installer replaces the app: the host is
- * stopped first, and a restart marker makes the next launch reinstall it from the new bundle.
+ * Self-updates are disabled in Nimbus C1 so the app never checks or installs upstream Codync releases.
  */
-const enabled = app.isPackaged && isMainEnvironment()
+const enabled = app.isPackaged && identity.releaseUpdates && isMainEnvironment()
 const shipIt = `${identity.appId}.ShipIt`
 
 const bundlePath = () => join(app.getPath('exe'), '../../..')
@@ -55,9 +52,9 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     downloadPercent: null,
     staged: false,
     installing: false,
-    autoCheck: prefs.get('updatesAutoCheck') !== false,
-    // On unless turned off: installs still wait until Codync is idle.
-    autoDownload: prefs.get('updatesAutoDownload') !== false,
+    autoCheck: enabled && prefs.get('updatesAutoCheck') !== false,
+    // On unless turned off: installs still wait until Nimbus is idle.
+    autoDownload: enabled && prefs.get('updatesAutoDownload') !== false,
     lastCheck: (prefs.get('updatesLastCheck') as number | undefined) ?? null,
     error: null,
   }

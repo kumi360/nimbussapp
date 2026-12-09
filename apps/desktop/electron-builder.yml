@@ -7,8 +7,8 @@
 #   build/native/cua-driver.exe     Windows: the computer-use driver and its UI Automation helper
 beforePack: tools/verify-build.cjs
 afterPack: tools/windows-archive.cjs
-appId: com.pokai.Codync
-productName: Codync
+appId: app.nimbus.mac
+productName: Nimbus
 copyright: ""
 directories:
   output: dist
@@ -22,29 +22,25 @@ extraResources:
   - from: resources/tray
     to: tray
 protocols:
-  - name: Codync
-    schemes: [codync, com.pokai.Codync]
-publish:
-  provider: github
-  owner: leepokai
-  repo: Codync
-  releaseType: release
+  - name: Nimbus
+    schemes: [nimbus, app.nimbus.mac]
+publish: null
 
 mac:
   category: public.app-category.developer-tools
   # The Mac app's Icon Composer icon: Assets.car for macOS 26 (no gray icon frame) plus an icns.
   icon: resources/AppIcon.icon
   target:
-    - target: dmg
-      arch: universal
-    - target: zip
-      arch: universal
-  # The zip (update feed) takes this name; the DMG sets its own.
-  artifactName: codync-macos.${ext}
+    - target: dir
+      arch: arm64
+  artifactName: nimbus-macos.${ext}
   hardenedRuntime: true
+  # Signing and notarization are performed externally by the release signer (Dax).
+  identity: null
+  notarize: false
   # The computer-use driver keeps its maker's Developer ID signature (packaging/cua-driver).
   signIgnore:
-    - CodyncScreen\.app/Contents/Helpers/cua-driver$
+    - NimbusScreen\.app/Contents/Helpers/cua-driver$
   entitlements: resources/entitlements.mac.plist
   entitlementsInherit: resources/entitlements.mac.plist
   extendInfo:
@@ -60,13 +56,12 @@ mac:
       to: codync-speech
   extraFiles:
     # Registered with SMAppService.agent when Remote screen is turned on.
-    - from: build/native/CodyncScreen.app
-      to: Library/LoginItems/CodyncScreen.app
-    - from: resources/mac/com.pokai.Codync.screen.plist
-      to: Library/LaunchAgents/com.pokai.Codync.screen.plist
-  notarize: true
+    - from: build/native/NimbusScreen.app
+      to: Library/LoginItems/NimbusScreen.app
+    - from: resources/mac/app.nimbus.mac.screen.plist
+      to: Library/LaunchAgents/app.nimbus.mac.screen.plist
 dmg:
-  artifactName: codync-macos.dmg
+  artifactName: nimbus-macos.dmg
   background: build/dmg-background.tiff
   window: { width: 660, height: 400 }
   iconSize: 128

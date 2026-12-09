@@ -170,8 +170,6 @@ export type AnalyticsEvent =
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })
 
 /**
- * Whether the app may send `host_setup_failed` itself (`host` is the owner's analytics setting as
- * its host last answered it): when it's on, or still unknown on a computer whose host never stored
- * one, so an owner who turned analytics off is never reported.
+ * Analytics are disabled in Nimbus builds: never send `host_setup_failed` to PostHog.
  */
-export const maySendSetupFailure = (host: unknown, hostHasData: boolean) => host === true || (host === undefined && !hostHasData)
+export const maySendSetupFailure = (_host: unknown, _hostHasData: boolean) => false

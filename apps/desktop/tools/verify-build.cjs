@@ -21,7 +21,7 @@ module.exports = async (context) => {
     const target = Arch[context.arch]
     if (host !== target) throw new Error(`Packaging the Windows ${target} app with a host built for ${host}; package it on Windows ${target}.`)
   }
-  const expected = context.packager.appInfo.id === 'com.pokai.Codync.dev' ? 'dev' : 'main'
+  const expected = context.packager.appInfo.id === 'app.nimbus.mac.dev' ? 'dev' : 'main'
   const config = JSON.parse(readFileSync(join(context.packager.projectDir, 'resources/account-config.json'), 'utf8'))
   if (config.environment !== expected) throw new Error(`Packaging ${expected} with ${config.environment} account config; run the matching dist script.`)
   if (context.electronPlatformName === 'darwin') {
@@ -30,6 +30,10 @@ module.exports = async (context) => {
       if (!existsSync(join(context.packager.projectDir, 'build/native', name))) {
         throw new Error(`The macOS build is missing ${name}; run the matching dist script.`)
       }
+    }
+    const screenApp = expected === 'dev' ? 'NimbusDevScreen.app' : 'NimbusScreen.app'
+    if (!existsSync(join(context.packager.projectDir, 'build/native', screenApp))) {
+      throw new Error(`The macOS build is missing ${screenApp}; run the matching dist script.`)
     }
     const symbols = join(context.packager.projectDir, 'out/renderer/symbols')
     const manifest = JSON.parse(readFileSync(join(symbols, 'manifest.json'), 'utf8'))
