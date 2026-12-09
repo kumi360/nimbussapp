@@ -22,8 +22,15 @@ export const identity = environmentProfile(buildConfig.environment)
 // A development run against its own host data (`CODYNC_HOME`, a worktree's sandbox) keeps all of
 // that there too, under its own name, so it runs beside the main checkout's Nimbus Dev.
 const sandbox = identity.environment === 'dev' && !app.isPackaged ? process.env.CODYNC_HOME : undefined
+const userDataDir = sandbox ? join(sandbox, 'desktop') : join(app.getPath('appData'), identity.userDataFolder)
+const logsDir = sandbox || process.platform !== 'darwin'
+  ? join(userDataDir, 'logs')
+  : join(app.getPath('home'), 'Library', 'Logs', identity.userDataFolder)
 app.setName(sandbox ? sandboxLabel(identity.name, sandbox) : identity.name)
-app.setPath('userData', sandbox ? join(sandbox, 'desktop') : join(app.getPath('appData'), identity.userDataFolder))
+app.setPath('userData', userDataDir)
+app.setPath('sessionData', userDataDir)
+app.setPath('crashDumps', join(userDataDir, 'Crashpad'))
+app.setAppLogsPath(logsDir)
 if (sandbox) {
   // A sandbox leaves no Safe Storage item in the system's credential store: Keychain (first switch), a Linux keyring
   // (second); Windows keeps its key in the sandbox. Its sealed files then protect nothing, like its host's key.

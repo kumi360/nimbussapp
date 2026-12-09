@@ -10,7 +10,7 @@ import { isMainEnvironment } from './account'
 import { identity } from './environment'
 import { prefs, type HostController } from './host-controller'
 
-const { autoUpdater } = electronUpdater
+const getAutoUpdater = () => electronUpdater.autoUpdater
 
 /**
  * Self-updates are disabled in Nimbus C1 so the app never checks or installs upstream Codync releases.
@@ -85,8 +85,8 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     this.on('change', () => {
       for (const w of windows()) w.webContents.send('updates:change', this.state)
     })
-    removeStuckShipIt()
     if (!enabled) return
+    removeStuckShipIt()
     // macOS relaunches the updated app from the background, behind the app in front, and ignores
     // `app.focus` there (cooperative activation); opening its own bundle brings it forward.
     if (prefs.get('updateRelaunchInFront') === true) {
@@ -95,6 +95,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     }
 
     this.host.on('updateRequested', () => this.installRequested())
+    const autoUpdater = getAutoUpdater()
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.on('checking-for-update', () => this.set({ checking: true, error: null }))
@@ -182,7 +183,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     if (!this.state.autoCheck || this.state.checking || this.state.staged) return
     if (this.state.lastCheck && Date.now() - this.state.lastCheck < 24 * 3600_000 - 60_000) return
     this.userInitiated = false
-    reportedByEvent(autoUpdater.checkForUpdates())
+    reportedByEvent(getAutoUpdater().checkForUpdates())
   }
 
   /** Checks, downloads, or once a release is staged, restarts into it. */
@@ -192,7 +193,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     if (this.state.downloadPercent !== null) return
     this.userInitiated = true
     this.set({ error: null })
-    reportedByEvent(autoUpdater.checkForUpdates())
+    reportedByEvent(getAutoUpdater().checkForUpdates())
   }
 
   /** The sidebar's Update badge: restarts into the available release, downloading it first. */
@@ -208,7 +209,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     this.requestedUntil = Date.now() + REQUEST_WAIT
     if (this.state.staged) return this.installWhenIdle()
     if (this.state.checking || this.state.downloadPercent !== null) return
-    reportedByEvent(autoUpdater.checkForUpdates())
+    reportedByEvent(getAutoUpdater().checkForUpdates())
   }
 
   private get requested() {
@@ -223,7 +224,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     this.checked({ availableVersion: info.version })
     if (this.userInitiated || this.state.autoDownload || this.requested) {
       this.set({ downloadPercent: 0 })
-      reportedByEvent(autoUpdater.downloadUpdate())
+      reportedByEvent(getAutoUpdater().downloadUpdate())
     }
   }
 
@@ -274,7 +275,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     try {
       if (!(await this.prepare())) return this.set({ installing: false })
       if (inFront) prefs.set('updateRelaunchInFront', true)
-      autoUpdater.quitAndInstall(true, true)
+      getAutoUpdater().quitAndInstall(true, true)
     } catch (error) {
       this.failed(error)
     }

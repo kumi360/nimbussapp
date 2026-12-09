@@ -226,10 +226,14 @@ function registerIPC(tray: Tray) {
     const userData = resolve(app.getPath('userData'))
     const hostData = resolve(dataDir)
     const protectedDirs = new Set([
+      resolve(app.getPath('appData')),
       resolve(app.getPath('appData'), 'Nimbus'),
+      resolve(app.getPath('appData'), 'Nimbus Next'),
       resolve(app.getPath('appData'), 'OpenBot'),
       resolve(app.getPath('appData'), 'OpenBot Dev'),
+      resolve(homedir()),
       resolve(homedir(), '.nimbus'),
+      resolve(homedir(), '.nimbus-h1-devkey'),
     ])
     if (protectedDirs.has(userData) || protectedDirs.has(hostData)) {
       throw new Error('Refused to delete a protected legacy data directory.')

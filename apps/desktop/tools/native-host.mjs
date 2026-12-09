@@ -26,7 +26,8 @@ const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit', env: { ..
 const profile = process.env.CODYNC_HOST_PROFILE ?? (env === 'dev' ? 'dev-app' : 'release')
 if (!['dev-app', 'release'].includes(profile)) throw new Error(`unknown host profile ${profile}`)
 const build = (target) => run(cargo, ['build', '--locked', '--profile', profile, '--manifest-path', join(host, 'Cargo.toml'), '--target', target])
-const built = (target, name) => join(host, 'target', target, profile, name)
+const targetRoot = process.env.CARGO_TARGET_DIR || join(host, 'target')
+const built = (target, name) => join(targetRoot, target, profile, name)
 mkdirSync(out, { recursive: true })
 if (process.platform === 'win32') {
   const target = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc'
