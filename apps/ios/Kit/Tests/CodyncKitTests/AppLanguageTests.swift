@@ -67,7 +67,9 @@ struct AppLanguageTests {
         #expect(L10n.tr("Weekly · highest usage", preference: .zh, systemIsChinese: false) == "Weekly · highest usage")
         #expect(L10n.tr("Find nearby barcodes.", preference: .zh, systemIsChinese: false) == "寻找附近的条形码。")
         #expect(L10n.tr("Open Codync to connect a computer and check {provider} usage.", preference: .zh, systemIsChinese: false)
-            == "打开 Codync，连接一台电脑后即可查看 {provider} 用量。")
+            == "打开 Nimbus，连接一台电脑后即可查看 {provider} 用量。")
+        #expect(L10n.tr("Open Codync to connect a computer and check {provider} usage.", preference: .en, systemIsChinese: false)
+            == "Open Nimbus to connect a computer and check {provider} usage.")
     }
 
     @Test func settingsAndBotChromeTranslateAsTheirOwnPhrases() {
@@ -80,7 +82,7 @@ struct AppLanguageTests {
         #expect(L10n.tr("Claude Code (not installed)", preference: .zh, systemIsChinese: false) == "Claude Code（未安装）")
         #expect(L10n.tr("Copy template", preference: .zh, systemIsChinese: false) == "复制模板")
         #expect(L10n.tr("Siri and Dictation are disabled", preference: .zh, systemIsChinese: false) == "Siri 和听写已关闭")
-        #expect(L10n.tr("the Codync cloud refused (403 forbidden): Sign in on the computer to use remote screen relay.", preference: .zh, systemIsChinese: false) == "Codync 云拒绝了（403 禁止）：请先在电脑上登录，才能使用远程屏幕中继。")
+        #expect(L10n.tr("the Codync cloud refused (403 forbidden): Sign in on the computer to use remote screen relay.", preference: .zh, systemIsChinese: false) == "Nimbus 云拒绝了（403 禁止）：请先在电脑上登录，才能使用远程屏幕中继。")
         #expect(L10n.tr("Privacy", preference: .zh, systemIsChinese: false) == "隐私")
         #expect(L10n.tr("Share usage analytics", preference: .zh, systemIsChinese: false) == "共享用量分析")
         #expect(L10n.tr("Own folder", preference: .zh, systemIsChinese: false) == "专属文件夹")
@@ -113,7 +115,7 @@ struct AppLanguageTests {
         #expect(L10n.tr("Installed", preference: .zh, systemIsChinese: false) == "已安装")
         #expect(L10n.tr("3 installed", preference: .zh, systemIsChinese: false) == "已安装 3 个")
         #expect(L10n.tr("Error: the host service isn't installed", preference: .zh, systemIsChinese: false) == "Error: the host service isn't installed")
-        #expect(L10n.tr("Codync 2.47.0 is available", preference: .zh, systemIsChinese: false) == "Codync 2.47.0 已推出")
+        #expect(L10n.tr("Codync 2.47.0 is available", preference: .zh, systemIsChinese: false) == "Nimbus 2.47.0 已推出")
         #expect(L10n.tr("You have reached your limit.", preference: .zh, systemIsChinese: false) == "You have reached your limit.")
         #expect(L10n.tr("Not installed", preference: .zh, systemIsChinese: false) == "未安装")
         #expect(L10n.tr("Set up", preference: .zh, systemIsChinese: false) == "设置")

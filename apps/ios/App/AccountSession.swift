@@ -29,7 +29,7 @@ final class AccountSession {
             guard session.status == .active, session.expireAt > .now,
                   let user = session.user, seen.insert(user.id).inserted else { return nil }
             return Account(id: user.id, sessionID: session.id,
-                           email: user.primaryEmailAddress?.emailAddress ?? "Codync account",
+                           email: user.primaryEmailAddress?.emailAddress ?? "Nimbus account",
                            avatarURL: URL(string: user.imageUrl).flatMap { $0.scheme == "https" ? $0 : nil })
         }
     }
@@ -82,7 +82,7 @@ final class AccountSession {
             clerk = nil
             return
         }
-        let scheme = Bundle.main.bundleIdentifier ?? "com.pokai.Codync"
+        let scheme = Bundle.main.bundleIdentifier ?? "app.nimbus.client"
         clerk = Clerk.configure(publishableKey: key, options: .init(
             telemetryEnabled: false,
             redirectConfig: .init(redirectUrl: "\(scheme)://callback", callbackUrlScheme: scheme)

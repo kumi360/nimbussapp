@@ -4,7 +4,7 @@ import CodyncUI
 
 struct OpenLiveModeIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Live Mode"
-    static let description = IntentDescription("Open a bot's conversation and start voice chat; with no bot chosen, your lead bot, which speaks first. Connect a computer in Codync first.")
+    static let description = IntentDescription("Open a bot's conversation and start voice chat; with no bot chosen, your lead bot, which speaks first. Connect a computer in Nimbus first.")
     static let openAppWhenRun = true
 
     /// None: the lead bot.

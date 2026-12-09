@@ -16,9 +16,22 @@ public enum AppEnvironment: String, Sendable {
            group.hasPrefix("group."), !group.contains("$(") {
             return group
         }
-        return self == .dev ? "group.com.pokai.Codync.dev" : "group.com.pokai.Codync"
+        return self == .dev ? "group.app.nimbus.client.dev" : "group.app.nimbus.client"
     }
-    public var urlScheme: String { self == .dev ? "codync-dev" : "codync" }
+
+    /// The containing app's Info.plist (`CodyncURLScheme`) wins when present.
+    public var urlScheme: String {
+        if let scheme = Bundle.main.object(forInfoDictionaryKey: "CodyncURLScheme") as? String,
+           !scheme.isEmpty, !scheme.contains("$(") {
+            return scheme
+        }
+        return self == .dev ? "nimbus-dev" : "nimbus"
+    }
+
+    /// Pairing links accepted by QR scan, paste, and incoming open-URL handling.
+    public var acceptedPairingSchemes: Set<String> {
+        [urlScheme, self == .dev ? "codync-dev" : "codync"]
+    }
 
     public func link(_ destination: String) -> URL {
         // All callers supply a fixed app route.

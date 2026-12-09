@@ -69,7 +69,7 @@ struct CommandList: View {
         ComposerList {
             ForEach(groups, id: \.agent) { group in
                 if groups.count > 1 || group.agent != nil {
-                    Text(group.agent.map(agentName) ?? "Codync")
+                    Text(group.agent.map(agentName) ?? "Nimbus")
                         .font(.footnote)
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)

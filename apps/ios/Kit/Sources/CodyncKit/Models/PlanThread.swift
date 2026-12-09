@@ -23,8 +23,8 @@ public extension WorkTask {
         /// What a tap on the read-only line says (a phrase to look up).
         public var explanation: String {
             switch self {
-            case .mode: "The agent's read-only mode and Codync's check keep it from changing anything."
-            case .gate: "Codync answers every request it makes: only reading and read-only commands go through."
+            case .mode: "The agent's read-only mode and Nimbus's check keep it from changing anything."
+            case .gate: "Nimbus answers every request it makes: only reading and read-only commands go through."
             case .copy: "This agent can't be held read only, so it works on a throwaway copy of the folder; nothing it changes reaches your files."
             }
         }

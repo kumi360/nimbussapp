@@ -7,7 +7,7 @@ public enum ShortcutError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .botUnavailable: "This bot isn't available. Open Codync and choose a bot again in the shortcut."
+        case .botUnavailable: "This bot isn't available. Open Nimbus and choose a bot again in the shortcut."
         case .emptyText: "Enter some text to send to the bot."
         case .notSent: "Couldn't send the message. Check the conversation and retry the failed message."
         }

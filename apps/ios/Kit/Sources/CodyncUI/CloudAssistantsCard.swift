@@ -15,7 +15,7 @@ struct CloudAssistantsCard: View {
     private let nameLimit = 40
 
     var body: some View {
-        CardSection("Cloud assistants", footer: "Assistant apps you connected to your Codync account, each with its own address on every computer.") {
+        CardSection("Cloud assistants", footer: "Assistant apps you connected to your Nimbus account, each with its own address on every computer.") {
             ForEach(assistants) { row($0) }
         }
         .codyncDialog("Rename assistant", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
@@ -30,7 +30,7 @@ struct CloudAssistantsCard: View {
         }
         .codyncDialog(L10n.fill(L10n.tr("Forget {name}?"), ["name": forgetting?.label ?? ""]),
                       isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
-                      message: "It leaves your account on every computer, and its address is never used again. If it calls Codync again, it comes back with a new address.") {
+                      message: "It leaves your account on every computer, and its address is never used again. If it calls Nimbus again, it comes back with a new address.") {
             let target = forgetting
             return [DialogAction("Forget", destructive: true) {
                 if let target { Task { await store.forgetAssistant(target.clientId) } }

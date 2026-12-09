@@ -52,7 +52,7 @@ struct CompactionPicker: View {
     }
 
     /// What the choices do.
-    private static let explanation = "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner."
+    private static let explanation = "Auto leaves it to the agent, which summarizes once the chat fills up. The others have Nimbus do it sooner."
 
     /// The full choice, as its menu names it.
     private var label: String { Self.shown(selection.label(own: own)) }

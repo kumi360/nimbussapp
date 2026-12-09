@@ -28,7 +28,7 @@ public struct CloudComputerSection: View {
         var message: String {
             switch self {
             case .snapshots: "Erases your cloud computer's earlier saved states and its backup. The computer and what's on it now stay."
-            case let .computer(machine) where machine.imported: "Takes it out of Codync. The machine and what's on it stay in your provider account."
+            case let .computer(machine) where machine.imported: "Takes it out of Nimbus. The machine and what's on it stay in your provider account."
             case .computer: "Erases everything on it: bots, chats, files and sign-ins. This can't be undone."
             }
         }
@@ -46,7 +46,7 @@ public struct CloudComputerSection: View {
     public var body: some View {
         // Nothing at all while hidden, so the settings list keeps its spacing.
         if store.isShown {
-            CardSection("Codync Cloud", footer: "Runs on your own account with a cloud provider, which bills you while it's awake. It sleeps when idle and wakes when you message it.") {
+            CardSection("Nimbus Cloud", footer: "Runs on your own account with a cloud provider, which bills you while it's awake. It sleeps when idle and wakes when you message it.") {
                 ForEach(store.machines) { machineRow($0) }
                 if let error = store.error(at: .card) { ErrorText(error) }
             } accessory: {

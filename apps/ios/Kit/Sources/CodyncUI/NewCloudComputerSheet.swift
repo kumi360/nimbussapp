@@ -106,7 +106,7 @@ public struct NewCloudComputerSheet: View {
         if !machines.isEmpty {
             CardSection(
                 L10n.fill(L10n.tr("Existing on {provider}"), ["provider": provider.name]),
-                footer: "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward."
+                footer: "Adds it as it is: a Nimbus already on it moves its bots over. If that one was in your account, remove its old computer afterward."
             ) {
                 ForEach(machines) { machine in
                     HStack(spacing: 8) {
@@ -118,7 +118,7 @@ public struct NewCloudComputerSheet: View {
                         if store.working == .importing(machine.providerId) {
                             Spinner()
                         } else {
-                            IconButton("Add to Codync", systemImage: "plus") { add(machine, on: provider) }
+                            IconButton("Add to Nimbus", systemImage: "plus") { add(machine, on: provider) }
                                 .disabled(store.working != nil || store.atLimit)
                                 .accessibilityIdentifier("importCloudMachine.\(machine.providerId)")
                         }

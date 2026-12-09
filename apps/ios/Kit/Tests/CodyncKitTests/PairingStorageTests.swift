@@ -4,14 +4,14 @@ import Testing
 
 private let v = Vectors.shared
 
-private func link(_ overrides: [String: String?] = [:]) -> String {
+private func link(_ overrides: [String: String?] = [:], scheme: String = "nimbus") -> String {
     var q: [String: String?] = [
         "v": "4", "name": "Kevin's Mac", "id": v.str("keys", "computerId"), "sk": v.str("keys", "hostSignPub"),
         "code": v.str("pairing", "code"),
         "urls": "http://192.168.1.5:19222,http://100.64.1.2:19222", "cloud": "https://codync-cloud-staging.example.workers.dev",
     ]
     for (k, value) in overrides { q[k] = value }
-    var comps = URLComponents(string: "codync://pair")!
+    var comps = URLComponents(string: "\(scheme)://pair")!
     comps.queryItems = q.keys.sorted().compactMap { k in q[k]!.map { URLQueryItem(name: k, value: $0) } }
     return comps.string!
 }
@@ -28,6 +28,7 @@ private func link(_ overrides: [String: String?] = [:]) -> String {
     #expect(p.code == v.str("pairing", "code"))
     #expect(p.offerId == v.str("pairing", "offerId"))
     #expect(Pairing(string: link()) == p)
+    #expect(try Pairing.parse(link(scheme: "codync")) == p)
     // Either route alone is enough.
     #expect(Pairing(string: link(["urls": nil])) != nil)
     #expect(Pairing(string: link(["cloud": nil])) != nil)
@@ -65,12 +66,12 @@ private func link(_ overrides: [String: String?] = [:]) -> String {
     let ref = BotReference(accountId: "user_alice", computerId: v.str("keys", "computerId"), botId: "b1")
 
     let url = alice.botURL(ref)
-    #expect(url.absoluteString == "codync://bot/b1?scope=\(alice.id)&computer=\(ref.computerId)")
+    #expect(url.absoluteString == "nimbus://bot/b1?scope=\(alice.id)&computer=\(ref.computerId)")
     #expect(alice.reference(from: url) == ref)
     #expect(bob.reference(from: url) == nil)
     #expect(local.reference(from: url) == nil)
-    #expect(alice.reference(from: URL(string: "codync://bot/b1")!) == nil)
-    #expect(alice.reference(from: URL(string: "codync://bot/b1?scope=\(alice.id)&computer=nope")!) == nil)
+    #expect(alice.reference(from: URL(string: "nimbus://bot/b1")!) == nil)
+    #expect(alice.reference(from: URL(string: "nimbus://bot/b1?scope=\(alice.id)&computer=nope")!) == nil)
     let localRef = BotReference(accountId: nil, computerId: ref.computerId, botId: "b1")
     #expect(local.reference(from: local.botURL(localRef)) == localRef)
 }

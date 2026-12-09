@@ -54,9 +54,9 @@ import Testing
         == HostVersionLine(version: "2.28.0", detail: ["Version 2.29.0 is available."], accessory: .button("Update")))
     // Not from here: it says how, on that computer.
     #expect(line("2.29.0", .unavailable)
-        == HostVersionLine(version: "2.28.0", detail: ["Version 2.29.0 is available.", "Open Codync on that Mac and choose Check for Updates."]))
+        == HostVersionLine(version: "2.28.0", detail: ["Version 2.29.0 is available.", "Open Nimbus on that Mac and choose Check for Updates."]))
     #expect(line("2.29.0", .updating)
-        == HostVersionLine(version: "2.28.0", detail: ["Updating Codync on Mac. This takes a few minutes."], accessory: .updating))
+        == HostVersionLine(version: "2.28.0", detail: ["Updating Nimbus on Mac. This takes a few minutes."], accessory: .updating))
 }
 
 @Test func anUpdateToAComputerThatKeepsItsBotsWorkingSaysSo() {
@@ -71,13 +71,13 @@ import Testing
 @Test func aComputerTooOldOrAnUpdateThatDidntTakeIsAProblem() {
     let behind = VersionMismatch.updateHost(version: "2.20.0", minimum: "2.26.0")
     let old = HostVersionLine.make(version: "2.20.0", latest: nil, mismatch: behind, offer: .available(last: nil), host: "Mac", os: "linux")
-    #expect(old == HostVersionLine(version: "2.20.0", detail: ["Mac needs Codync 2.26.0 or newer."], warns: true, accessory: .button("Update")))
+    #expect(old == HostVersionLine(version: "2.20.0", detail: ["Mac needs Nimbus 2.26.0 or newer."], warns: true, accessory: .button("Update")))
     let manual = HostVersionLine.make(version: "2.20.0", latest: "2.29.0", mismatch: behind, offer: .unavailable, host: "Mac", os: "linux")
-    #expect(manual.detail == ["Mac needs Codync 2.26.0 or newer.", "Run codync-host update there."] && manual.warns)
-    // A Codync Cloud computer has no terminal: the cloud updates it.
+    #expect(manual.detail == ["Mac needs Nimbus 2.26.0 or newer.", "Run codync-host update there."] && manual.warns)
+    // A Nimbus Cloud computer has no terminal: the cloud updates it.
     let cloud = HostVersionLine.make(version: "2.20.0", latest: "2.29.0", mismatch: behind, offer: .unavailable, host: "Cloud",
                                      os: "linux", cloud: true)
-    #expect(cloud.detail == ["Cloud needs Codync 2.26.0 or newer.", "Codync Cloud updates it before it next sleeps."])
+    #expect(cloud.detail == ["Cloud needs Nimbus 2.26.0 or newer.", "Nimbus Cloud updates it before it next sleeps."])
     let failed = HostVersionLine.make(version: "2.28.0", latest: "2.29.0", mismatch: nil,
                                       offer: .available(last: .failed("A bot is working on this computer.")), host: "Mac", os: "macos")
     #expect(failed == HostVersionLine(version: "2.28.0", detail: ["A bot is working on this computer."], warns: true,
@@ -85,7 +85,7 @@ import Testing
     // Asked, but the computer never came back updated.
     let stalled = HostVersionLine.make(version: "2.28.0", latest: "2.29.0", mismatch: nil,
                                        offer: .available(last: .requested(at: .now)), host: "Mac", os: "macos")
-    #expect(stalled == HostVersionLine(version: "2.28.0", detail: ["Mac didn't finish updating. Try again, or update Codync on that computer."],
+    #expect(stalled == HostVersionLine(version: "2.28.0", detail: ["Mac didn't finish updating. Try again, or update Nimbus on that computer."],
                                        warns: true, accessory: .button("Try again")))
 }
 
@@ -112,27 +112,27 @@ import Testing
     #expect(app == "This app needs to be 2.46.3 or newer (Mac requires it).")
     let mismatch = VersionMismatch.updateHost(version: "2.20.0", minimum: "2.26.0")
     let host = UpdateNeededText.detail(mismatch, host: "Mac", os: nil, instructions: false)
-    #expect(host == "Codync on Mac is 2.20.0; that computer needs Codync 2.26.0 or newer.")
+    #expect(host == "Nimbus on Mac is 2.20.0; that computer needs Nimbus 2.26.0 or newer.")
     // A computer that refused the handshake without naming its version.
     let unnamed = UpdateNeededText.detail(.updateHost(version: nil, minimum: "2.58.1"), host: "Mac", os: nil, instructions: false)
-    #expect(unnamed == "Mac needs Codync 2.58.1 or newer.")
+    #expect(unnamed == "Mac needs Nimbus 2.58.1 or newer.")
     let cloud = UpdateNeededText.detail(mismatch, host: "Cloud", os: nil, cloud: true)
-    #expect(cloud == "Your cloud computer is updating to Codync 2.26.0 or newer; this app reconnects when it is done.")
+    #expect(cloud == "Your cloud computer is updating to Nimbus 2.26.0 or newer; this app reconnects when it is done.")
     let translated = UpdateNeededText.detail(mismatch, host: "Mac", os: "linux", translate: {
         L10n.tr($0, preference: .zhHant)
     })
-    #expect(translated == "Mac 上的 Codync 是 2.20.0；需要把那台電腦上的 Codync 升級到 2.26.0 或更高版本。 請在那台電腦上執行 codync-host update。")
+    #expect(translated == "Mac 上的 Nimbus 是 2.20.0；需要把那台電腦上的 Nimbus 升級到 2.26.0 或更高版本。 請在那台電腦上執行 codync-host update。")
 }
 
 @Test func aStalledUpdateSpeaksTheAppLanguage() {
     // The filled sentence goes through the catalog's "{name} didn't finish updating…" template at display time.
     let stalled = UpdateNeededText.notUpdated(.requested(at: .now), host: "Mac")
-    #expect(L10n.tr(stalled, preference: .zh) == "Mac 没有完成更新。请再试一次，或在那台电脑上更新 Codync。")
+    #expect(L10n.tr(stalled, preference: .zh) == "Mac 没有完成更新。请再试一次，或在那台电脑上更新 Nimbus。")
 }
 
 @Test func updateCardActionsSpeakTheAppLanguage() {
     // Translated through `L10n.tr` before the cards get them: a `Button` built from a plain `String` shows it verbatim.
     #expect(L10n.tr("Update now", preference: .zhHant) == "立即更新")
-    #expect(L10n.tr("Update Codync", preference: .zhHant) == "更新 Codync")
+    #expect(L10n.tr("Update Nimbus", preference: .zhHant) == "更新 Nimbus")
     #expect(L10n.tr("Update", preference: .zhHant) == "更新")
 }

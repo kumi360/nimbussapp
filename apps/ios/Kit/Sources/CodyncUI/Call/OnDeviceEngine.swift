@@ -81,10 +81,10 @@ final class OnDeviceEngine: VoiceEngine {
 
     func start() async {
         guard await AVAudioApplication.requestRecordPermission() else {
-            return fail("Allow the microphone for Codync in Settings to talk to your bots.", .microphone)
+            return fail("Allow the microphone for Nimbus in Settings to talk to your bots.", .microphone)
         }
         guard await OnDeviceSpeech.authorized() else {
-            return fail("Allow Speech Recognition for Codync in Settings to talk to your bots.", .microphone)
+            return fail("Allow Speech Recognition for Nimbus in Settings to talk to your bots.", .microphone)
         }
         guard let recognizer, recognizer.isAvailable else { return fail(OnDeviceSpeech.unavailable, .provider) }
         guard !ended else { return }

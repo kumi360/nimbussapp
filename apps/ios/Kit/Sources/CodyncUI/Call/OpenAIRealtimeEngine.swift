@@ -55,7 +55,7 @@ final class OpenAIRealtimeEngine: VoiceEngine {
 
     func start() async {
         guard await AVAudioApplication.requestRecordPermission() else {
-            return fail("Allow the microphone for Codync in Settings to talk to your bots.", .microphone)
+            return fail("Allow the microphone for Nimbus in Settings to talk to your bots.", .microphone)
         }
         // WebRTC pauses and restarts its own audio; the call shows the pause.
         audioEvents = AudioSessionEvents(engine: nil, interrupted: { [weak self] in self?.interrupted($0) })

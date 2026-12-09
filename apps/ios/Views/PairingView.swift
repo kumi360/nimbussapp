@@ -100,14 +100,9 @@ private enum ComputerOS: Hashable { case mac, linux }
 // MARK: - Install
 
 private struct InstallPage: View {
-    /// The website: its first button downloads for whatever the computer runs.
-    private static let websiteLink = "https://www.codync.dev"
-
     @Binding var os: ComputerOS
     let startCloud: (() -> Void)?
     let next: () -> Void
-    @Environment(AccountSession.self) private var account
-    @State private var linkCopied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -133,50 +128,20 @@ private struct InstallPage: View {
 
                     if let startCloud { StartCloudButton(action: startCloud) }
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        Hint("Open the website on your computer to download Codync")
-                        Button {
-                            copyToClipboard(Self.websiteLink, records: .installLink, copied: $linkCopied)
-                        } label: {
-                            Label(L10n.tr(linkCopied ? "Copied" : "Copy website link"), systemImage: linkCopied ? "checkmark" : "doc.on.doc")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .contentTransition(.opacity)
-                        }
-                        .buttonStyle(.secondary)
-                        // The same account is what lets this phone find the computer afterwards.
-                        if let email = account.email {
-                            Text(L10n.tr("Sign in there with {email} and add it to your account, and it shows up here.").replacingOccurrences(of: "{email}", with: email))
-                                .font(.subheadline)
-                                .foregroundStyle(Palette.secondary)
-                        }
-                    }
-
                     SegmentedChoice(selection: $os, options: [(.mac, "Mac"), (.linux, "Linux")])
 
                     VStack(alignment: .leading, spacing: 10) {
-                        // Copied here, pasted on the computer (Universal Clipboard or a message to yourself).
                         if os == .mac {
-                            Hint("Install with Homebrew")
-                            CommandBlock("brew install --cask leepokai/codync/codync", records: .installCommand)
-                            Hint("or download the Mac app")
-                            CommandBlock("https://github.com/leepokai/Codync/releases/latest/download/codync-macos.dmg", records: .installCommand)
+                            Text(L10n.tr("On your Mac, click Codync in the menu bar, then Pair phone."))
+                                .font(.subheadline)
+                                .foregroundStyle(Palette.secondary)
+                                .contentTransition(.opacity)
                         } else {
-                            Hint("Run the installer")
-                            CommandBlock("curl -fsSL https://raw.githubusercontent.com/leepokai/Codync/main/packaging/install.sh | sh\ncodync-host install", records: .installCommand)
-                            Hint("or install with Homebrew")
-                            CommandBlock("brew install leepokai/codync/codync-host\ncodync-host install", records: .installCommand)
+                            Hint("On your computer, run this in a terminal:")
+                            CommandBlock("codync-host pair --port 19422", records: .installCommand)
                         }
-                        Text(L10n.tr(os == .mac
-                             ? "Open Codync and it sets up the host on its own."
-                             : "codync-host install keeps it running in the background."))
-                            .font(.subheadline)
-                            .foregroundStyle(Palette.secondary)
-                            .contentTransition(.opacity)
                     }
                     .animation(Motion.layout, value: os)
-
-                    DemoButton()
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
@@ -275,7 +240,7 @@ private struct ScanPage: View {
                          : L10n.tr("On your computer, run this in a terminal:"))
                         .font(.body)
                         .foregroundStyle(Palette.secondary)
-                    if os == .linux { CommandBlock("codync-host pair") }
+                    if os == .linux { CommandBlock("codync-host pair --port 19422") }
                 }
 
                 viewfinder
@@ -445,7 +410,9 @@ struct QRScanner: UIViewControllerRepresentable {
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
             for case let .barcode(code) in items {
-                if let value = code.payloadStringValue, value.hasPrefix(AppEnvironment.current.urlScheme + "://"), !done {
+                if let value = code.payloadStringValue,
+                   AppEnvironment.current.acceptedPairingSchemes.contains(where: { value.hasPrefix($0 + "://") }),
+                   !done {
                     done = true
                     scanner.stopScanning()
                     onCode(value)

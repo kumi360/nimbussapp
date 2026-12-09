@@ -43,7 +43,7 @@ public struct NetworkSheet: View {
                 }
                 // The note that changes happen at a computer closes the networks, after the last one's rules.
                 if !networks.isEmpty {
-                    CardSection(footer: "Changes are made on a computer: in Codync's settings there, or with codync-host network.") {}
+                    CardSection(footer: "Changes are made on a computer: in Nimbus's settings there, or with codync-host network.") {}
                 }
                 if let sessions = store.network?.sessions, !sessions.isEmpty {
                     // In the host's order: running first, then the most recent.
@@ -76,7 +76,7 @@ public struct NetworkSheet: View {
                     CloudAssistantsCard(assistants: assistants)
                 }
                 if store.network?.assistantsAvailable == true {
-                    CardSection(footer: "ChatGPT or Claude in your Codync account can message this computer's bots when it's on. Codync's cloud can read these calls.") {
+                    CardSection(footer: "ChatGPT or Claude in your Nimbus account can message this computer's bots when it's on. Nimbus's cloud can read these calls.") {
                         ValueRow("Cloud assistants", value: store.network?.assistants == true ? "On" : "Off")
                     }
                 }

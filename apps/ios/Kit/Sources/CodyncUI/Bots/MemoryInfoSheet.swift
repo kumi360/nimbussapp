@@ -31,12 +31,12 @@ struct MemoryInfoSheet: View {
         let shared = access == .shared
         let points: [Point?] = [
             Point(icon: "brain", title: "A memory of its own", detail: fill(shared
-                ? "{name} keeps notes apart from Codync's memory, and Codync can't turn them off for one bot."
-                : "{name} keeps notes apart from Codync's memory. It's off by default, so this bot has one memory and you see all of it here.")),
-            shared ? Point(icon: "person.2", title: "Shared by every bot", detail: fill("Every bot that runs {name} reads and writes the same notes, and so does {name} when you use it outside Codync.")) : nil,
+                ? "{name} keeps notes apart from Nimbus's memory, and Nimbus can't turn them off for one bot."
+                : "{name} keeps notes apart from Nimbus's memory. It's off by default, so this bot has one memory and you see all of it here.")),
+            shared ? Point(icon: "person.2", title: "Shared by every bot", detail: fill("Every bot that runs {name} reads and writes the same notes, and so does {name} when you use it outside Nimbus.")) : nil,
             Point(icon: "square.on.square", title: "Remembered twice", detail: "With both on, the bot may save the same thing twice, and the two can disagree after something changes."),
-            Point(icon: "trash", title: "Forgetting", detail: fill("What the bot forgets in Codync stays in {name}'s notes. Codync can't change them.")),
-            Point(icon: "eye", title: "Where to see it", detail: fill(access == .readable ? "Its notes show read-only under the {name} tab." : "Codync can't show it; look in {name} itself.")),
+            Point(icon: "trash", title: "Forgetting", detail: fill("What the bot forgets in Nimbus stays in {name}'s notes. Nimbus can't change them.")),
+            Point(icon: "eye", title: "Where to see it", detail: fill(access == .readable ? "Its notes show read-only under the {name} tab." : "Nimbus can't show it; look in {name} itself.")),
             shared ? Point(icon: "gearshape", title: "Turning it off", detail: fill("Where {name} has a setting for it, that setting turns it off for every session at once.")) : nil,
         ]
         return MemoryInfoSheet(title: fill("{name}'s own memory"), points: points.compactMap { $0 })

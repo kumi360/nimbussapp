@@ -37,9 +37,8 @@ public final class Analytics {
         let batch: [Event]
     }
 
-    nonisolated static let endpoint = URL(string: "https://us.i.posthog.com/batch/")!
-    static let apiKey = "phc_rQHvxdSFKnMquPfMjmiMhXhM4tqJ5qCYsWuVEoFxCCWX"
-    /// `Bool`, absent = on.
+    static let apiKey = ""
+    /// `Bool`, absent = off.
     public static let enabledKey = "analyticsEnabled"
     private static let installKey = "analyticsInstallID"
     private static let identifiedKey = "analyticsIdentifiedUsers"
@@ -69,7 +68,7 @@ public final class Analytics {
         lastLaunchSession = defaults.string(forKey: Self.sessionKey)
     }
 
-    public var isEnabled: Bool { defaults.object(forKey: Self.enabledKey) as? Bool ?? true }
+    public var isEnabled: Bool { defaults.object(forKey: Self.enabledKey) as? Bool ?? false }
 
     /// Turning it off drops everything not yet sent.
     public func setEnabled(_ enabled: Bool) {
@@ -224,14 +223,8 @@ public final class Analytics {
         ]
     }()
 
-    /// Sent (or rejected for good) → true; network errors, 429 and 5xx → false, retried next flush.
+    /// Outbound analytics delivery is disabled in Nimbus builds (no PostHog traffic).
     nonisolated static func post(_ body: Data) async -> Bool {
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
-              let status = (response as? HTTPURLResponse)?.statusCode else { return false }
-        return status < 500 && status != 429
+        true
     }
 }

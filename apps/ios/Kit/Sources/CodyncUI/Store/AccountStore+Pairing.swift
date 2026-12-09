@@ -42,7 +42,7 @@ extension AccountStore {
     }
 
     public static let noCertificate = CloudError(status: 0, code: "noCertificate",
-                                                 message: "Connect to the internet to pair, so Codync can confirm your account.")
+                                                 message: "Connect to the internet to pair, so Nimbus can confirm your account.")
     public static let noDirectAddress = CloudError(status: 0, code: "noDirectAddress",
                                                    message: "This computer shows no Wi-Fi or Tailscale address. Connect it to a network, or sign in to pair through Cloudflare.")
     public static let signInForShortCode = CloudError(status: 0, code: "signInForShortCode",

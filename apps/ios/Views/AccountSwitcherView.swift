@@ -99,7 +99,7 @@ struct AccountSwitcherView: View {
                       message: "This iPhone stops getting the account's notifications and keeps its computers, so signing back in needs no scan. To take it off them, use Start over in Settings instead.") {
             [DialogAction("Sign out", destructive: true) { Task { await app.signOut() } }]
         }
-        .codyncDialog("Delete your Codync account?", isPresented: $confirmDelete,
+        .codyncDialog("Delete your Nimbus account?", isPresented: $confirmDelete,
                       message: "Your account, its list of computers and every device's access through it are deleted. Your computers keep their bots and chats. This can't be undone.") {
             [DialogAction("Delete account", destructive: true) { Task { await app.deleteAccount() } }]
         }

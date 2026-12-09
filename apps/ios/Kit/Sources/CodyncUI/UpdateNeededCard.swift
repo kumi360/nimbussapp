@@ -88,7 +88,7 @@ public struct UpdateNeededCard: View {
         switch mismatch {
         case .updateApp, .appFloor:
             guard let appUpdate else { return nil }
-            return ("Update Codync", { appUpdate() })
+            return ("Update Nimbus", { appUpdate() })
         case .updateHost:
             // Otherwise the card says how to update it on the computer; the cloud updates a cloud computer.
             guard store.cloudHosting == nil, case .available = hostOffer else { return nil }
@@ -104,7 +104,7 @@ public enum UpdateNeededText {
     public static func title(_ mismatch: VersionMismatch, host: String, cloud: Bool = false) -> String {
         switch mismatch {
         case .updateApp, .appFloor: "Update this app"
-        case .updateHost: cloud ? "Your cloud computer is updating…" : "Update Codync on \(host)"
+        case .updateHost: cloud ? "Your cloud computer is updating…" : "Update Nimbus on \(host)"
         }
     }
 
@@ -117,39 +117,39 @@ public enum UpdateNeededText {
         case let .appFloor(reason):
             return reason
         case let .updateHost(_, minimum) where cloud:
-            return L10n.fill(translate("Your cloud computer is updating to Codync {minimum} or newer; this app reconnects when it is done."),
+            return L10n.fill(translate("Your cloud computer is updating to Nimbus {minimum} or newer; this app reconnects when it is done."),
                              ["minimum": minimum])
         case let .updateHost(version, minimum):
             let needs = if let version {
-                L10n.fill(translate("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
+                L10n.fill(translate("Nimbus on {host} is {version}; that computer needs Nimbus {minimum} or newer."),
                           ["host": host, "version": version, "minimum": minimum])
             } else {
-                L10n.fill(translate("{host} needs Codync {version} or newer."), ["host": host, "version": minimum])
+                L10n.fill(translate("{host} needs Nimbus {version} or newer."), ["host": host, "version": minimum])
             }
             return instructions ? "\(needs) \(translate(how(os: os)))" : needs
         }
     }
 
-    /// How to update Codync on a computer this app can't update; `cloud`: a Codync Cloud computer, which updates by itself.
+    /// How to update Nimbus on a computer this app can't update; `cloud`: a Nimbus Cloud computer, which updates by itself.
     public static func how(os: String?, cloud: Bool = false) -> String {
-        if cloud { return "Codync Cloud updates it before it next sleeps." }
+        if cloud { return "Nimbus Cloud updates it before it next sleeps." }
         return switch os {
-        case "macos": "Open Codync on that Mac and choose Check for Updates."
+        case "macos": "Open Nimbus on that Mac and choose Check for Updates."
         case "linux": "Run codync-host update there."
-        default: "Update Codync on that computer."
+        default: "Update Nimbus on that computer."
         }
     }
 
     /// A computer updating at this app's request.
     public static func updating(host: String) -> String {
-        "Updating Codync on \(host). This takes a few minutes."
+        "Updating Nimbus on \(host). This takes a few minutes."
     }
 
     /// Why the last update asked of the computer didn't take.
     public static func notUpdated(_ last: HostUpdate, host: String) -> String {
         switch last {
         case let .failed(message): message
-        case .requested: "\(host) didn't finish updating. Try again, or update Codync on that computer."
+        case .requested: "\(host) didn't finish updating. Try again, or update Nimbus on that computer."
         }
     }
 }

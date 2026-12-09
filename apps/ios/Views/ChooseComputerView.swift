@@ -31,7 +31,7 @@ struct ChooseComputerView<Leading: View>: View {
                             AccountComputerRow(computer: computer, ticket: accounts.pendingAccess[computer.computerId]) { ask(computer) }
                         }
                     }
-                    SetupChoiceButton(systemImage: "plus", title: "Pair a new computer", detail: "Install Codync on a VPS or another machine.",
+                    SetupChoiceButton(systemImage: "plus", title: "Pair a new computer", detail: "Install Nimbus on a VPS or another machine.",
                                       action: pairNew)
                     if let startCloud { StartCloudButton(action: startCloud) }
                 }

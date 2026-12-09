@@ -81,7 +81,7 @@ final class GeminiLiveEngine: VoiceEngine {
 
     func start() async {
         guard await audio.permission() else {
-            return fail("Allow the microphone for Codync in Settings to talk to your bots.", .microphone)
+            return fail("Allow the microphone for Nimbus in Settings to talk to your bots.", .microphone)
         }
         audio.interruption = { [weak self] in self?.interrupted($0) }
         await connect()

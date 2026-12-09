@@ -15,8 +15,8 @@ public struct Pairing: Hashable, Sendable {
 
         public var errorDescription: String? {
             switch self {
-            case .notPairingLink: "That isn't a Codync pairing code."
-            case .outdatedHost: "Update Codync on your computer, then show a new pairing code."
+            case .notPairingLink: "That isn't a Nimbus pairing code."
+            case .outdatedHost: "Update Nimbus on your computer, then show a new pairing code."
             case .invalid: "This pairing code is damaged. Show a new one on your computer."
             }
         }
@@ -45,7 +45,7 @@ public struct Pairing: Hashable, Sendable {
     }
 
     public static func parse(_ url: URL) throws(Problem) -> Pairing {
-        guard url.scheme == AppEnvironment.current.urlScheme, url.host() == "pair",
+        guard let scheme = url.scheme, AppEnvironment.current.acceptedPairingSchemes.contains(scheme), url.host() == "pair",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { throw .notPairingLink }
         let q = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         guard q["v"] == "4" else { throw .outdatedHost }

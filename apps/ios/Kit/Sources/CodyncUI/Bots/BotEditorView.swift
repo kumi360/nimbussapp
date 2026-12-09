@@ -270,12 +270,12 @@ struct BotSettingsForm: View {
                           isOn: Binding(get: { draft.notify ?? true }, set: { draft.notify = $0 }))
                 if model.screen != nil, !inDetails {
                     SwitchRow("Use the computer", detail: model.screen?.controlReady != true
-                        ? "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
+                        ? "Let this bot use apps. On that computer, open Nimbus → Settings → Computer access to set up permissions first."
                         : model.screen?.enabled == true
                         ? "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
                         : model.screen?.computerUse == true
                         ? "Let this bot see the screen and use the mouse and keyboard."
-                        : "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first.",
+                        : "Let this bot see the screen and use the mouse and keyboard. On that computer, open Nimbus → Settings → Computer access to set up permissions first.",
                               isOn: Binding(get: { draft.computer ?? false }, set: { draft.computer = $0 }))
                 }
                 // Only from a host that has it (its bots say).
@@ -289,7 +289,7 @@ struct BotSettingsForm: View {
                               isOn: Binding(get: { draft.offeredToNetwork ?? true }, set: { draft.offeredToNetwork = $0 }))
                 }
                 if draft.reachableByAssistants != nil, model.network?.assistants == true {
-                    SwitchRow("Reachable by cloud assistants", detail: "ChatGPT or Claude in your Codync account can see and message this bot.",
+                    SwitchRow("Reachable by cloud assistants", detail: "ChatGPT or Claude in your Nimbus account can see and message this bot.",
                               isOn: Binding(get: { draft.reachableByAssistants ?? true }, set: { draft.reachableByAssistants = $0 }))
                 }
             }

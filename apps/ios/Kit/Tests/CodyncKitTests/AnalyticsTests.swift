@@ -3,12 +3,17 @@ import Testing
 @testable import CodyncKit
 
 @MainActor
-@Test func analyticsIsOnByDefaultAndIdentifiesOnlyTheFirstAccount() throws {
+@Test func analyticsIsOffByDefaultAndIdentifiesOnlyTheFirstAccount() throws {
     let defaults = try #require(UserDefaults(suiteName: "AnalyticsTests-\(UUID())"))
     let analytics = Analytics(defaults: defaults) { _ in false }
 
-    // On until turned off; off drops what's queued and records nothing more.
-    #expect(analytics.isEnabled)
+    // Off by default in Nimbus builds: records nothing until explicitly enabled, and ships no PostHog key.
+    #expect(!analytics.isEnabled)
+    #expect(Analytics.apiKey.isEmpty)
+    analytics.capture(.appOpened())
+    #expect(analytics.pending.isEmpty)
+
+    analytics.setEnabled(true)
     analytics.capture(.appOpened())
     #expect(analytics.pending.map(\.event) == ["app_opened"])
     analytics.setEnabled(false)
@@ -223,9 +228,12 @@ import Testing
     #expect(capped.frames.last == .object(["platform": .string("apple"), "function": .string("Codync + 250"), "module": .string("Codync"),
                                            "in_app": .bool(true), "instruction_addr": .string("0x1048000fa"), "image_addr": .string("0x104800000")]))
 
-    // Recorded like any other event: off records nothing.
+    // Recorded like any other event: off by default records nothing.
     let defaults = try #require(UserDefaults(suiteName: "CrashReportsTests-\(UUID())"))
     let analytics = Analytics(defaults: defaults) { _ in false }
+    analytics.record("$exception", p)
+    #expect(analytics.pending.isEmpty)
+    analytics.setEnabled(true)
     analytics.record("$exception", p)
     #expect(analytics.pending.first?.properties["process"] == .string("ios"))
     #expect(analytics.pending.first?.properties["$lib"] == .string("codync-ios"))
@@ -257,6 +265,7 @@ import Testing
     let defaults = try #require(UserDefaults(suiteName: "AnalyticsSessionTests-\(UUID())"))
     // The first launch ever has no session to put a crash in.
     let first = Analytics(defaults: defaults) { _ in false }
+    first.setEnabled(true)
     first.recordCrash([:])
     first.capture(.appOpened())
     first.capture(.voiceCallStarted(.cloud))

@@ -35,7 +35,7 @@ struct CodyncMemorySwitch: View {
                 .toggleStyle(.codync)
             MemoryNote(L10n.tr(on
                 ? "Both memories are on: things may be remembered twice, and edits here don't reach {name}'s own memory."
-                : "Off: {name}'s own memory is this bot's memory. What Codync kept stays here.")
+                : "Off: {name}'s own memory is this bot's memory. What Nimbus kept stays here.")
                 .replacingOccurrences(of: "{name}", with: host.backendName(bot.backend)))
         }
     }

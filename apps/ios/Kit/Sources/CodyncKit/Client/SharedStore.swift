@@ -8,8 +8,9 @@ private let log = Logger(subsystem: "com.pokai.Codync", category: "Account")
 /// one namespace per account context so a signed-out account's data never shows in another.
 public enum SharedStore {
     public static let appGroup = AppEnvironment.current.appGroup
-    /// The APNs push relay (relay/ in this repo).
-    public static let relayURL = "https://push.codync.dev"
+    /// The APNs push relay URL; empty while no self-hosted push relay is configured.
+    public static let relayURL = ""
+    public static var isPushRelayConfigured: Bool { !relayURL.isEmpty }
 
     /// The App Group's shared defaults, read by the app, its widgets and its notification extension alike.
     public static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }

@@ -15,7 +15,7 @@ public final class AppFloor {
     nonisolated init() {}
 
     func refuse(_ reason: String?) {
-        let reason = reason ?? "Update Codync to keep using it."
+        let reason = reason ?? "Update Nimbus to keep using it."
         guard reason != self.reason else { return }
         Motion.animate { self.reason = reason }
     }

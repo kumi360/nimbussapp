@@ -58,7 +58,7 @@ extension ScreenNotice {
             guard !screen.available else { return nil }
             self.init(icon: "lock.display", text: screen.accessGuidance)
         } else {
-            self.init(icon: "arrow.down.circle", text: "Update Codync on your computer to use its screen from here.")
+            self.init(icon: "arrow.down.circle", text: "Update Nimbus on your computer to use its screen from here.")
         }
     }
 

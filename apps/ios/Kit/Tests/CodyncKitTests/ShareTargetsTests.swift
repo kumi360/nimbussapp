@@ -86,6 +86,8 @@ private func bot(_ id: String, kind: String = "bot", members: [String] = [], hid
 @Test func sharesFromTheExtensionGoOutAsTheAppsOwn() throws {
     let shared = try #require(UserDefaults(suiteName: "ShareAnalytics-\(UUID())"))
     let analytics = Analytics(defaults: try #require(UserDefaults(suiteName: "AnalyticsTests-\(UUID())"))) { _ in false }
+    #expect(!analytics.isEnabled)
+    analytics.setEnabled(true)
     Analytics.queueShare(.init(.sent, files: 2, text: true, recent: true), in: shared)
     Analytics.queueShare(.init(.failed, error: .offline, files: 1, text: false, recent: false), in: shared)
     analytics.takeQueuedShares(from: shared)

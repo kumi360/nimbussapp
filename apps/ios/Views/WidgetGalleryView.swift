@@ -42,7 +42,7 @@ struct WidgetGalleryView: View {
                         .frame(width: 58, height: 58)
                         .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 16))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.tr("Codync, at a glance."))
+                        Text(L10n.tr("Nimbus, at a glance."))
                             .font(.title3.weight(.semibold)).tracking(-0.4)
                         Text(L10n.tr("Your bots and usage, on every surface."))
                             .font(.footnote).foregroundStyle(Palette.secondary)
@@ -57,17 +57,19 @@ struct WidgetGalleryView: View {
                     VStack(spacing: 0) {
                         setupRow("Connect a computer", complete: !accounts.computers.isEmpty)
                         Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, 42)
-                        setupRow("Add a Codync widget", complete: hasWidget == true,
+                        setupRow("Add a Nimbus widget", complete: hasWidget == true,
                                  status: hasWidget == nil ? (widgetCheckFailed ? "Unable to check" : "Checking") : nil)
-                        Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, 42)
-                        Button(action: turnOnNotifications) {
-                            setupRow(notificationsAllowed == false ? "Turn on notifications in Settings" : "Turn on notifications",
-                                     complete: notificationsAllowed == true)
-                                .contentShape(Rectangle())
+                        if SharedStore.isPushRelayConfigured {
+                            Rectangle().fill(Palette.border).frame(height: 0.5).padding(.leading, 42)
+                            Button(action: turnOnNotifications) {
+                                setupRow(notificationsAllowed == false ? "Turn on notifications in Settings" : "Turn on notifications",
+                                         complete: notificationsAllowed == true)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(notificationsAllowed == true)
+                            .accessibilityHint("Know when a bot is done or needs you.")
                         }
-                        .buttonStyle(.plain)
-                        .disabled(notificationsAllowed == true)
-                        .accessibilityHint("Know when a bot is done or needs you.")
                     }
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18))
                     if widgetCheckFailed {
@@ -138,7 +140,7 @@ struct WidgetGalleryView: View {
                     sectionLabel("Add a widget")
                     WidgetSetupDemo()
                 }
-                Text(L10n.tr("Widgets show the latest report. Open Codync for live updates and approvals."))
+                Text(L10n.tr("Widgets show the latest report. Open Nimbus for live updates and approvals."))
                     .font(.caption2).foregroundStyle(Palette.tertiary)
             }
             .padding(18)

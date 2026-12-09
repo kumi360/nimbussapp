@@ -36,7 +36,7 @@ struct AccountComputerRow: View {
         // A cloud computer approves this iPhone by itself: there's no code to check.
         if let ticket { return computer.cloud == nil ? "Waiting for your OK on the computer · \(ticket.code)" : "Connecting…" }
         return switch computer.access {
-        case "granted" where revoke != nil: "Approved for an earlier install of Codync. Revoke it, then ask again."
+        case "granted" where revoke != nil: "Approved for an earlier install of Nimbus. Revoke it, then ask again."
         case "pending": "\(online) · A request is waiting"
         default: (computer.isOnline ? nil : computer.cloud?.state.offlineText) ?? "\(online) · In your account"
         }

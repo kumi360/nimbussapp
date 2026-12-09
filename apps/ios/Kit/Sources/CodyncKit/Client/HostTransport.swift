@@ -93,8 +93,8 @@ public enum HostError: LocalizedError, Sendable, Equatable {
         case .computerOffline: "Your computer is offline."
         case .computerWaking: "Still waking the computer: try again in a moment."
         case let .unauthorized(message): message
-        case .upgradeRequired, .versionRefused(.updateApp), .versionRefused(.appFloor): "Update Codync to connect to this computer."
-        case .versionRefused(.updateHost): "Update Codync on that computer."
+        case .upgradeRequired, .versionRefused(.updateApp), .versionRefused(.appFloor): "Update Nimbus to connect to this computer."
+        case .versionRefused(.updateHost): "Update Nimbus on that computer."
         }
     }
 

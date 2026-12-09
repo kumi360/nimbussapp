@@ -82,5 +82,5 @@ private final class CertificateCloudStub: URLProtocol {
     let fresh = AccountStore(storage: storage, cloud: cloud)
     defer { fresh.retire() }
     await #expect(throws: AccountStore.noCertificate) { try await certificate(fresh) }
-    #expect(AccountStore.noCertificate.localizedDescription == "Connect to the internet to pair, so Codync can confirm your account.")
+    #expect(AccountStore.noCertificate.localizedDescription == "Connect to the internet to pair, so Nimbus can confirm your account.")
 }

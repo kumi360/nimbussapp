@@ -93,10 +93,10 @@ struct BotsWidgetView: View {
         if !entry.paired {
             switch family {
             case .accessoryInline:
-                Text("Connect Codync to your computer")
+                Text("Connect Nimbus to your computer")
             case .accessoryCircular:
                 Image(systemName: "desktopcomputer")
-                    .accessibilityLabel("Connect Codync to your computer")
+                    .accessibilityLabel("Connect Nimbus to your computer")
             case .accessoryRectangular:
                 Label("Connect a computer", systemImage: "desktopcomputer")
                     .font(.caption)

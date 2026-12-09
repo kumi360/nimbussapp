@@ -14,12 +14,16 @@ private var apnsEnvironment: String {
 
 /// Turns an APNs token into a relay ticket (see relay/src/index.ts).
 private func relayTicket(token: Data, kind: String) async throws -> String {
+    guard SharedStore.isPushRelayConfigured,
+          let url = URL(string: "\(SharedStore.relayURL)/register") else {
+        throw URLError(.unsupportedURL)
+    }
     struct Body: Encodable { var token: String; var env: String; var kind: String; var bundleId: String }
     struct Res: Decodable { var ticket: String }
-    var req = URLRequest(url: URL(string: "\(SharedStore.relayURL)/register")!)
+    var req = URLRequest(url: url)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.httpBody = try JSONEncoder().encode(Body(token: token.map { String(format: "%02x", $0) }.joined(), env: apnsEnvironment, kind: kind, bundleId: Bundle.main.bundleIdentifier ?? "com.pokai.Codync.ios"))
+    req.httpBody = try JSONEncoder().encode(Body(token: token.map { String(format: "%02x", $0) }.joined(), env: apnsEnvironment, kind: kind, bundleId: Bundle.main.bundleIdentifier ?? "app.nimbus.client"))
     req.timeoutInterval = 15
     let (data, response) = try await URLSession.shared.data(for: req)
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -94,6 +98,7 @@ final class PushRegistrar {
 
     /// Shows the system prompt; `source` is the button that asked (the app never asks on its own).
     func requestAuthorization(from source: AnalyticsEvent.PromptSource) async -> Bool {
+        guard SharedStore.isPushRelayConfigured else { return false }
         let granted: Bool
         do {
             granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
@@ -107,6 +112,7 @@ final class PushRegistrar {
     }
 
     func didRegister(token: Data) {
+        guard SharedStore.isPushRelayConfigured else { return }
         deviceToken = token
         resync()
     }
@@ -121,6 +127,7 @@ final class PushRegistrar {
         let id = store.computer.id
         stores[id] = WeakStore(store: store)
         LiveActivities.shared.resume(with: store)
+        guard SharedStore.isPushRelayConfigured else { return }
         guard store.computer.notifications ?? true else {
             registrations[id]?.cancel()
             registrations[id] = Task { [weak store] in
@@ -292,6 +299,7 @@ final class LiveActivities {
     }
 
     private static func register(_ token: Data, activity: Activity<BotActivityAttributes>, client: HostClient) async {
+        guard SharedStore.isPushRelayConfigured else { return }
         for attempt in 0..<3 {
             do {
                 try Task.checkCancellation()

@@ -34,11 +34,6 @@ struct CodyncApp: App {
                     signedIn: app.account.isSignedIn, loading: app.account.isBusy || !app.account.isReady,
                     error: app.account.errorMessage,
                     signIn: { provider in Task { await app.account.signIn(provider: provider) } }))
-                // A computer needs a newer app: its App Store page has the Update button.
-                .environment(\.appUpdate, AppUpdateAction {
-                    Analytics.shared.capture(.linkOpened(.appStore))
-                    UIApplication.shared.open(AppStoreRelease.page)
-                })
                 .environment(updates)
                 .tint(Palette.accent)
                 .background(AppearanceWindow(appearance: appearance).frame(width: 0, height: 0))
@@ -84,7 +79,6 @@ struct CodyncApp: App {
                     if phase == .active {
                         app.showIconBadge()
                         Task { await app.accounts.refreshCloud() }
-                        Task { await updates.refresh() }
                     }
                 }
                 #if DEBUG
@@ -167,7 +161,8 @@ final class AppStore {
     /// screen, where signed-out computers wait to move into the account.
     var launching = false
     /// Decided now, before onboarding can finish this run (docs/features/whats-new.md).
-    let whatsNew = WhatsNew(usedBefore: UserDefaults.standard.bool(forKey: "onboardingCompleted"))
+    /// Disabled in Nimbus C1 so upstream Codync release announcements and videos never appear.
+    let whatsNew = WhatsNew(usedBefore: UserDefaults.standard.bool(forKey: "onboardingCompleted"), all: [])
     /// A notification that should open a workflow once the chat is out of the way.
     var pendingWorkflow: WorkflowDeepLink?
     /// A notification that should open a thread once the Threads tab has it.
@@ -186,7 +181,6 @@ final class AppStore {
             let widgets = try? await WidgetCenter.shared.currentConfigurations().count
             return (allowed.map { $0 ? .allowed : .denied } ?? .notAsked, widgets)
         }
-        CrashReports.shared.start()
         contextID = storage.id
         let rescan = Self.adoptSignedOutPairings(into: storage)
         // Accounts Clerk hasn't restored by launch keep their computers' push on.
@@ -299,14 +293,17 @@ final class AppStore {
             Task { await account.handle(url) }
             return
         }
-        guard url.scheme == AppEnvironment.current.urlScheme else { return }
-        switch url.host() {
-        case "pair":
+        let isPairingScheme = url.scheme.map { AppEnvironment.current.acceptedPairingSchemes.contains($0) } ?? false
+        if isPairingScheme && url.host() == "pair" {
             // Scanned with the Camera app: pair right away.
             let accounts = accounts
             Task {
                 do { _ = try await pair(try await pairing(from: url.absoluteString), via: .link) } catch { accounts.lastError = error.localizedDescription }
             }
+            return
+        }
+        guard url.scheme == AppEnvironment.current.urlScheme else { return }
+        switch url.host() {
         case "bot":
             guard let ref = storage.reference(from: url), accounts.store(for: ref.computerId) != nil else { return }
             tab = .bots

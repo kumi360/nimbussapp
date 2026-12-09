@@ -182,7 +182,7 @@ struct AgentSheet: View {
                         number: curated ? 2 : 1,
                         title: "Node.js",
                         detail: !backend.needsNode ? "Added on \(model.hostName)."
-                            : (addingNode?.isLive == true ? addingNode?.statusPhrase : nil) ?? "\(backend.name) runs on Node.js. Codync adds its own copy.",
+                            : (addingNode?.isLive == true ? addingNode?.statusPhrase : nil) ?? "\(backend.name) runs on Node.js. Nimbus adds its own copy.",
                         done: !backend.needsNode,
                         action: backend.needsNode ? (addingNode?.isLive == true ? "Show" : "Add", { go(.node) }) : nil
                     )

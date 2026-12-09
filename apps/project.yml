@@ -1,7 +1,7 @@
 # Generate the Xcode project with: xcodegen generate --spec apps/project.yml
 name: Codync
 options:
-  bundleIdPrefix: com.pokai
+  bundleIdPrefix: app.nimbus
   deploymentTarget:
     iOS: "26.0"
     macOS: "14.0"
@@ -26,22 +26,23 @@ configs:
 settings:
   base:
     MARKETING_VERSION: 2.59.1
-    CURRENT_PROJECT_VERSION: 24
+    CURRENT_PROJECT_VERSION: 1
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     CODE_SIGN_STYLE: Automatic
-    DEVELOPMENT_TEAM: 7FUM8A8H72
+    DEVELOPMENT_TEAM: J4BRDG56S5
     DEAD_CODE_STRIPPING: YES
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     CODYNC_ENV: main
-    CODYNC_APP_NAME: Codync
-    CODYNC_IOS_BUNDLE_ID: com.pokai.Codync.ios
-    CODYNC_APP_GROUP: group.com.pokai.Codync
-    CODYNC_KEYCHAIN_GROUP: com.pokai.Codync
-    CODYNC_URL_SCHEME: codync
-    CODYNC_SCREEN_NAME: CodyncScreen
-    CODYNC_SCREEN_BUNDLE_ID: com.pokai.Codync.screen
-    CODYNC_DATA_FOLDER: .codync
+    CODYNC_APP_NAME: Nimbus
+    CODYNC_IOS_DISPLAY_NAME: Nimbus 2
+    CODYNC_IOS_BUNDLE_ID: app.nimbus.client
+    CODYNC_APP_GROUP: group.app.nimbus.client
+    CODYNC_KEYCHAIN_GROUP: app.nimbus.client
+    CODYNC_URL_SCHEME: nimbus
+    CODYNC_SCREEN_NAME: NimbusScreen
+    CODYNC_SCREEN_BUNDLE_ID: app.nimbus.mac.screen
+    CODYNC_DATA_FOLDER: .nimbus-host
   configs:
     Debug:
       CODYNC_APNS_ENVIRONMENT: sandbox
@@ -49,25 +50,27 @@ settings:
       CODYNC_APNS_ENVIRONMENT: production
     DevDebug:
       CODYNC_ENV: dev
-      CODYNC_APP_NAME: Codync Dev
-      CODYNC_IOS_BUNDLE_ID: com.pokai.Codync.ios.dev
-      CODYNC_APP_GROUP: group.com.pokai.Codync.dev
-      CODYNC_KEYCHAIN_GROUP: com.pokai.Codync.dev
-      CODYNC_URL_SCHEME: codync-dev
-      CODYNC_SCREEN_NAME: CodyncDevScreen
-      CODYNC_SCREEN_BUNDLE_ID: com.pokai.Codync.dev.screen
-      CODYNC_DATA_FOLDER: .codync-dev
+      CODYNC_APP_NAME: Nimbus Dev
+      CODYNC_IOS_DISPLAY_NAME: Nimbus 2 Dev
+      CODYNC_IOS_BUNDLE_ID: app.nimbus.client.dev
+      CODYNC_APP_GROUP: group.app.nimbus.client.dev
+      CODYNC_KEYCHAIN_GROUP: app.nimbus.client.dev
+      CODYNC_URL_SCHEME: nimbus-dev
+      CODYNC_SCREEN_NAME: NimbusDevScreen
+      CODYNC_SCREEN_BUNDLE_ID: app.nimbus.mac.dev.screen
+      CODYNC_DATA_FOLDER: .nimbus-host-dev
       CODYNC_APNS_ENVIRONMENT: sandbox
     DevRelease:
       CODYNC_ENV: dev
-      CODYNC_APP_NAME: Codync Dev
-      CODYNC_IOS_BUNDLE_ID: com.pokai.Codync.ios.dev
-      CODYNC_APP_GROUP: group.com.pokai.Codync.dev
-      CODYNC_KEYCHAIN_GROUP: com.pokai.Codync.dev
-      CODYNC_URL_SCHEME: codync-dev
-      CODYNC_SCREEN_NAME: CodyncDevScreen
-      CODYNC_SCREEN_BUNDLE_ID: com.pokai.Codync.dev.screen
-      CODYNC_DATA_FOLDER: .codync-dev
+      CODYNC_APP_NAME: Nimbus Dev
+      CODYNC_IOS_DISPLAY_NAME: Nimbus 2 Dev
+      CODYNC_IOS_BUNDLE_ID: app.nimbus.client.dev
+      CODYNC_APP_GROUP: group.app.nimbus.client.dev
+      CODYNC_KEYCHAIN_GROUP: app.nimbus.client.dev
+      CODYNC_URL_SCHEME: nimbus-dev
+      CODYNC_SCREEN_NAME: NimbusDevScreen
+      CODYNC_SCREEN_BUNDLE_ID: app.nimbus.mac.dev.screen
+      CODYNC_DATA_FOLDER: .nimbus-host-dev
       CODYNC_APNS_ENVIRONMENT: production
 schemes:
   iOS:
@@ -165,13 +168,6 @@ targets:
         embed: true
       - target: Share
         embed: true
-    postBuildScripts:
-      - name: Codync environment
-        basedOnDependencyAnalysis: false
-        showEnvVars: false
-        script: |
-          # The scheme chooses an environment independently of Debug/Release optimization.
-          cp "$SRCROOT/shared/Config/$CODYNC_ENV.plist" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/AccountConfig.plist"
     settings:
       base:
         PRODUCT_NAME: $(CODYNC_APP_NAME)
@@ -180,7 +176,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_ENTITLEMENTS: ios/Resources/iOS.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
-        INFOPLIST_KEY_CFBundleDisplayName: $(CODYNC_APP_NAME)
+        INFOPLIST_KEY_CFBundleDisplayName: $(CODYNC_IOS_DISPLAY_NAME)
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -189,13 +185,18 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing code shown on your computer.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Talk to your bots in a voice call.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Your words are transcribed on this iPhone and sent to your bot as a message.
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Codync connects to the computer running your bots on your local network.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Nimbus connects to the computer running your bots on your local network.
         # Portrait everywhere except the screen viewer (AppDelegate + OrientationLock).
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Black / white instead of the system blue in menus, alerts and system sheets.
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Release:
+          "CODE_SIGN_STYLE[sdk=iphoneos*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphoneos*]": iPhone Distribution
+          "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]": Nimbus AppStore Client
   Widgets:
     type: app-extension
     platform: iOS
@@ -216,7 +217,12 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: $(CODYNC_APP_NAME)
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
-  # Codync in other apps' share sheets: sends what they share to a bot (docs/features/share-to-bot.md).
+      configs:
+        Release:
+          "CODE_SIGN_STYLE[sdk=iphoneos*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphoneos*]": iPhone Distribution
+          "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]": Nimbus AppStore LiveActivity
+  # Nimbus in other apps' share sheets: sends what they share to a bot (docs/features/share-to-bot.md).
   # CodyncKit only, like the other extensions: its connection, keys and bots come from the shared App Group and Keychain.
   Share:
     type: app-extension
@@ -234,9 +240,14 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_ENTITLEMENTS: ios/Share/Share.entitlements
         INFOPLIST_KEY_CFBundleDisplayName: $(CODYNC_APP_NAME)
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Codync connects to the computer running your bots on your local network.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Nimbus connects to the computer running your bots on your local network.
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
+      configs:
+        Release:
+          "CODE_SIGN_STYLE[sdk=iphoneos*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphoneos*]": iPhone Distribution
+          "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]": Nimbus AppStore Share
   # Opens end-to-end sealed alert text (spec §6.7) with this account's push key from the shared Keychain.
   NotificationService:
     type: app-extension
@@ -256,3 +267,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: $(CODYNC_APP_NAME)
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
+      configs:
+        Release:
+          "CODE_SIGN_STYLE[sdk=iphoneos*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphoneos*]": iPhone Distribution
+          "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]": Nimbus AppStore NotificationService

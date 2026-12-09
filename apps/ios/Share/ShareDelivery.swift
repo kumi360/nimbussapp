@@ -48,7 +48,7 @@ enum ShareDelivery {
     @MainActor private static func connect(_ recipient: ShareRecipient, in context: SharedStore.Context) async throws(Failure) -> ChannelTransport {
         guard let computer = context.computers.first(where: { $0.id == recipient.computerId }),
               let identity = try? DeviceIdentity.load(context: context) else {
-            throw Failure(kind: .unauthorized, message: "Open Codync and connect a computer first.")
+            throw Failure(kind: .unauthorized, message: "Open Nimbus and connect a computer first.")
         }
         do {
             return try await HostConnector.connect(computer, identity: identity)

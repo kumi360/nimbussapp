@@ -41,7 +41,9 @@ struct ComputersView: View {
             }
             CardSection(footer: app.account.isSignedIn
                         ? "Computers in your account need your OK on the computer before this iPhone can use them."
-                        : "Each bot runs on its own computer. Sign in to see the computers in your account.") {
+                        : app.account.isConfigured
+                        ? "Each bot runs on its own computer. Sign in to see the computers in your account."
+                        : "Each bot runs on its own computer.") {
                 Button {
                     addingComputer = true
                 } label: {
@@ -276,7 +278,7 @@ private struct CodyncVersionRow: View {
                 Image(systemName: "arrow.down.circle").font(.system(size: 17)).frame(width: 26)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text(verbatim: "Codync")
+                        Text(verbatim: "Nimbus")
                         Text(verbatim: line.version).foregroundStyle(Palette.secondary).monospacedDigit()
                     }
                     if !line.detail.isEmpty {
@@ -379,7 +381,12 @@ private struct ComputerNotificationsRow: View {
 
     var body: some View {
         Group {
-            if allowed == true {
+            if !SharedStore.isPushRelayConfigured {
+                HStack(spacing: 12) {
+                    RowLabel("Push notifications", systemImage: "bell")
+                    Text(L10n.tr("Off")).foregroundStyle(Palette.secondary)
+                }
+            } else if allowed == true {
                 Toggle(isOn: Binding(get: { store.computer.notifications ?? true }, set: { app.setNotifications(store.computer.id, $0) })) {
                     RowLabel("Push notifications", systemImage: "bell")
                 }

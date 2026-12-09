@@ -136,6 +136,19 @@ public enum L10n {
         template.replacing(/\{(\w+)\}/) { match in values[String(match.1)] ?? String(match.0) }
     }
 
+    private static func brand(_ text: String) -> String {
+        text.contains("Codync") ? text.replacingOccurrences(of: "Codync", with: "Nimbus") : text
+    }
+
+    private static func lookup(_ key: String, primary: [String: String], fallback: [String: String]) -> String? {
+        if let hit = phrase(key, primary: primary, fallback: fallback) { return hit }
+        if key.contains("Nimbus") {
+            let upstream = key.replacingOccurrences(of: "Nimbus", with: "Codync")
+            if let hit = phrase(upstream, primary: primary, fallback: fallback) { return hit }
+        }
+        return nil
+    }
+
     public static func tr(
         _ key: String,
         preference: AppLanguage = AppLanguage.preference(),
@@ -143,11 +156,11 @@ public enum L10n {
         systemLanguages: [String] = Locale.preferredLanguages
     ) -> String {
         guard let tables = tables(preference: preference, systemIsChinese: systemIsChinese, systemLanguages: systemLanguages) else {
-            return key
+            return brand(key)
         }
-        if let hit = phrase(key, primary: tables.primary, fallback: tables.fallback) { return hit }
+        if let hit = lookup(key, primary: tables.primary, fallback: tables.fallback) { return brand(hit) }
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed == key ? key : (phrase(trimmed, primary: tables.primary, fallback: tables.fallback) ?? key)
+        return brand(trimmed == key ? key : (lookup(trimmed, primary: tables.primary, fallback: tables.fallback) ?? key))
     }
 
     /// Simplified, Traditional, or neither. A missing Traditional line falls back to Simplified.
