@@ -88,8 +88,6 @@ impl Actor {
         }
         if let Some(builtins) = &kept.builtins {
             conn.builtins.insert(kept.session.clone(), builtins.clone());
-        } else if let Ok((_, builtins)) = self.mcp_servers() {
-            conn.builtins.insert(kept.session.clone(), builtins);
         }
         // Its login profile isn't removed under it while it runs, as when this host starts one.
         conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
