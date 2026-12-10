@@ -284,6 +284,7 @@ impl Conn {
             reports_compaction: false,
             usage: HashMap::new(),
             renamed: HashMap::new(),
+            builtins: HashMap::new(),
             on_profile: None,
             codex_home: None,
         }

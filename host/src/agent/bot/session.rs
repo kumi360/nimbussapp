@@ -16,6 +16,7 @@ use codync_agent::events::{Event, Update};
 use codync_agent::mcp_names::{self, Renamed};
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
@@ -106,6 +107,13 @@ impl Actor {
         self.conn.as_ref().zip(sid).and_then(|(c, sid)| c.renamed.get(sid)).unwrap_or(&NONE)
     }
 
+    /// Codync's built-in MCP server names supplied to the turn's session.
+    pub(super) fn builtins(&self) -> &BTreeSet<String> {
+        static NONE: BTreeSet<String> = BTreeSet::new();
+        let sid = self.turn_session.as_ref();
+        self.conn.as_ref().zip(sid).and_then(|(c, sid)| c.builtins.get(sid)).unwrap_or(&NONE)
+    }
+
     /// A folder saved for the bot's agent (`setAgentEnv`) as `key`, such as where its own config is (`CODEX_HOME`).
     fn saved_env(&self, key: &str) -> Option<std::path::PathBuf> {
         let saved = crate::agent::auth::saved_value(&self.hub.store, &self.cfg.backend, key).unwrap_or_else(|e| {
@@ -115,19 +123,23 @@ impl Actor {
         saved.map(Into::into)
     }
 
-    /// ACP connectors, team collaboration, and optional team management and computer control.
-    pub(super) fn mcp_servers(&self) -> Result<Value> {
+    /// ACP connectors, team collaboration, and optional team management and computer control, alongside the Codync
+    /// built-in server names supplied to this session.
+    pub(super) fn mcp_servers(&self) -> Result<(Value, BTreeSet<String>)> {
         // An agent on its own (`BotConfig::plain`) has its own tools only, and a thread building a workflow its tools.
         if self.cfg.plain && self.cfg.workflow.is_none() {
-            return Ok(json!([]));
+            return Ok((json!([]), BTreeSet::new()));
         }
         let Ok(exe) = std::env::current_exe() else {
             tracing::warn!("can't locate codync-host for MCP servers");
-            return Ok(json!([]));
+            return Ok((json!([]), BTreeSet::new()));
         };
         let port = self.hub.port;
         if self.cfg.plain {
-            return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]));
+            return Ok((
+                json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &self.cfg.id], port)]),
+                BTreeSet::from(["workflows".to_owned()]),
+            ));
         }
         let mut servers: Vec<Value> =
             // A plan thread gets none of the user's connectors: their tools may write elsewhere.
@@ -147,6 +159,7 @@ impl Actor {
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
         let memory = || memory::on(&self.base);
         let gets = |name: &str| gets_server(name, &self.cfg, bots_own, composio, memory);
+        let mut builtins = BTreeSet::new();
         for name in crate::mcp::BUILTIN_SERVERS.into_iter().filter(|name| gets(name)) {
             // A thread's `memory` server is the thread's too: it reads and writes its bot's memory (`memory::tool_call`),
             // and what it writes is its own turn's.
@@ -159,8 +172,9 @@ impl Actor {
                 args.push("--lead");
             }
             servers.push(crate::mcp::acp_server(name, &exe, &args, port));
+            builtins.insert(name.to_owned());
         }
-        Ok(Value::Array(servers))
+        Ok((Value::Array(servers), builtins))
     }
 
     /// The chat's project agent settings (`agent::project_settings`): its folder's links made to match before the
@@ -247,7 +261,7 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
-        let mut servers = self.mcp_servers()?;
+        let (mut servers, builtins) = self.mcp_servers()?;
         self.add_project_servers(&mut servers).await;
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
         let pi = self.cfg.backend == "pi";
@@ -367,6 +381,7 @@ impl Actor {
                     // Loaded again in the same process (a new opening) is no use of it: its idle clock goes on.
                     conn.loaded.entry(sid.clone()).or_insert_with(Instant::now);
                     conn.renamed.insert(sid.clone(), renamed);
+                    conn.builtins.insert(sid.clone(), builtins);
                     watch_servers(conn).await;
                     self.note_options(&sid, &res, Listing::Session);
                     for update in &about_agent {
@@ -403,7 +418,7 @@ impl Actor {
         let mut params = self.session_params(&servers, None);
         self.instruct(&mut params, instructions, &system);
         let res = self.session_request("session/new", params).await?;
-        let sid = self.adopt_opened(&res, slot, renamed).await?;
+        let sid = self.adopt_opened(&res, slot, renamed, builtins).await?;
         context::adopt(&self.hub.store, &self.cfg, &sid, system.clone(), revision)?;
         if instructions == Instructions::ClaudeMeta {
             self.applied_system.insert(sid, system);
@@ -422,11 +437,18 @@ impl Actor {
 
     /// Takes the session the agent just opened (`res`: its answer to `session/new`) as `slot`'s
     /// and this turn's: on the bot's model, with its options noted. Its id.
-    async fn adopt_opened(&mut self, res: &Value, slot: Option<&str>, renamed: Renamed) -> Result<String> {
+    async fn adopt_opened(
+        &mut self,
+        res: &Value,
+        slot: Option<&str>,
+        renamed: Renamed,
+        builtins: BTreeSet<String>,
+    ) -> Result<String> {
         let Some(conn) = self.conn.as_mut() else { bail!("agent not running") };
         let sid = res["sessionId"].as_str().ok_or_else(|| anyhow!("agent returned no sessionId"))?.to_owned();
         conn.loaded.insert(sid.clone(), Instant::now());
         conn.renamed.insert(sid.clone(), renamed);
+        conn.builtins.insert(sid.clone(), builtins);
         watch_servers(conn).await;
         self.unfiled.opened(conn.adapter(), &sid);
         let options = select_model(&conn.acp, res, &sid, &self.cfg).await?;

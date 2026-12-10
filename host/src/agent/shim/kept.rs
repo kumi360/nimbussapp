@@ -10,7 +10,7 @@ use crate::store::Store;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -53,6 +53,9 @@ pub(crate) struct Kept {
     pub message: Option<String>,
     /// Codync's MCP servers the session knows by another name (`codync_agent::mcp_names`).
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
+    /// Codync's built-in MCP server names supplied to the session.
+    #[serde(default)]
+    pub builtins: Option<BTreeSet<String>>,
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     #[serde(default)]
     pub background: Vec<crate::hub::BackgroundTask>,
@@ -295,6 +298,7 @@ mod tests {
             seg: None,
             message: None,
             renamed: None,
+            builtins: None,
             background: Vec::new(),
         }
     }

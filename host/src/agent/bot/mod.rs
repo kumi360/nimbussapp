@@ -73,7 +73,7 @@ use codync_agent::acp::{self, Acp, Capabilities, Incoming};
 use codync_agent::config::FastModeSupport;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -249,6 +249,8 @@ pub(crate) struct Conn {
     usage: HashMap<String, (u64, u64)>,
     /// Codync's MCP servers each session knows by another name (`codync_agent::mcp_names`), as it was created or loaded with.
     renamed: HashMap<String, Renamed>,
+    /// Codync's built-in MCP server names supplied to each session when it was created or loaded.
+    builtins: HashMap<String, BTreeSet<String>>,
     /// The login profile the process runs on, which isn't removed meanwhile.
     on_profile: Option<crate::agent::login_profiles::Running>,
     /// The `CODEX_HOME` the process started with, when it isn't Codex's own default.

@@ -310,7 +310,7 @@ impl Actor {
         } else {
             Bare::None
         };
-        let fallback = merge_label(data, input, bare, self.renamed(), &names);
+        let fallback = merge_label(data, input, bare, self.renamed(), self.builtins(), &names);
         let Some((why, server, tool)) = fallback.filter(|_| report) else { return };
         let properties = json!({"reason": why.as_str(), "server": server, "tool": tool});
         crate::analytics::capture(

@@ -86,6 +86,11 @@ impl Actor {
         if let Some(renamed) = &kept.renamed {
             conn.renamed.insert(kept.session.clone(), renamed.clone());
         }
+        if let Some(builtins) = &kept.builtins {
+            conn.builtins.insert(kept.session.clone(), builtins.clone());
+        } else if let Ok((_, builtins)) = self.mcp_servers() {
+            conn.builtins.insert(kept.session.clone(), builtins);
+        }
         // Its login profile isn't removed under it while it runs, as when this host starts one.
         conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &kept.command);
@@ -271,6 +276,7 @@ impl Actor {
             seg,
             message: self.hub.runtime(&self.cfg.id).message,
             renamed: conn.renamed.get(&session).cloned(),
+            builtins: conn.builtins.get(&session).cloned(),
             background: self.hub.runtime(&self.cfg.id).background,
             session,
         };

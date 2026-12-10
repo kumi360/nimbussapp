@@ -10,6 +10,7 @@ use codync_agent::acp;
 use codync_agent::events::{Subagent, ToolContent};
 use codync_agent::mcp_names::Renamed;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Folds a tool call's content, when the update carries it, into `{output, diffs}` on an entry's data.
@@ -161,6 +162,7 @@ pub(super) fn merge_label(
     input: Option<&Value>,
     bare: Bare,
     renamed: &Renamed,
+    builtins: &BTreeSet<String>,
     names: &dyn Names,
 ) -> Option<(Fallback, String, String)> {
     if let Some(kept) = input.and_then(tool_input::kept) {
@@ -172,7 +174,7 @@ pub(super) fn merge_label(
         Bare::Dotted => Bare::None,
         other => other,
     };
-    let Some((label, fallback)) = tool_label::label(title, bare, &data["input"], renamed, names) else {
+    let Some((label, fallback)) = tool_label::label(title, bare, &data["input"], renamed, builtins, names) else {
         if let Some(map) = data.as_object_mut() {
             map.remove("tool");
         }
@@ -213,11 +215,15 @@ mod tests {
         }
     }
 
+    fn all_builtins() -> BTreeSet<String> {
+        crate::mcp::BUILTIN_SERVERS.into_iter().map(str::to_owned).collect()
+    }
+
     /// Labeled (by a Codex bot, so dotted titles count) and marked, as `on_update` does.
     fn marked_with(mut data: Value, renamed: &Renamed) -> Value {
         let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "codex", "cwd": "/tmp"}))
             .expect("a bot config");
-        merge_label(&mut data, None, Bare::Dotted, renamed, &NoNames);
+        merge_label(&mut data, None, Bare::Dotted, renamed, &all_builtins(), &NoNames);
         mark_bookkeeping(&cfg, &mut data);
         data
     }
@@ -287,9 +293,10 @@ mod tests {
 
     #[test]
     fn a_label_is_written_and_follows_the_title() {
+        let builtins = all_builtins();
         let mut data = json!({"title": "chat.add_task", "toolKind": "other"});
         let codex_item = json!({"title": "Fix login", "token": "sk-1"});
-        assert_eq!(merge_label(&mut data, Some(&codex_item), Bare::Dotted, &Renamed::new(), &NoNames), None);
+        assert_eq!(merge_label(&mut data, Some(&codex_item), Bare::Dotted, &Renamed::new(), &builtins, &NoNames), None);
         assert_eq!(
             data["tool"],
             json!({"server": "chat", "name": "add_task", "title": "Add task: Fix login", "icon": "task"})
@@ -298,22 +305,23 @@ mod tests {
         assert_ne!(data["input"]["token"], "sk-1", "a credential is hidden");
         data["title"] = "ls -la".into();
         data["toolKind"] = "execute".into();
-        merge_label(&mut data, None, Bare::Dotted, &Renamed::new(), &NoNames);
+        merge_label(&mut data, None, Bare::Dotted, &Renamed::new(), &builtins, &NoNames);
         assert!(data.get("tool").is_none(), "a call that is no longer a tool's drops its label");
     }
 
     #[test]
     fn a_fallback_is_reported_once_per_call() {
+        let builtins = all_builtins();
         let mut data = json!({"title": "mcp__routines__brand_new_tool"});
-        let first = merge_label(&mut data, None, Bare::None, &Renamed::new(), &NoNames);
+        let first = merge_label(&mut data, None, Bare::None, &Renamed::new(), &builtins, &NoNames);
         assert_eq!(first, Some((Fallback::UnknownBuiltIn, "routines".into(), "brand_new_tool".into())));
-        assert_eq!(merge_label(&mut data, None, Bare::None, &Renamed::new(), &NoNames), None, "an update");
+        assert_eq!(merge_label(&mut data, None, Bare::None, &Renamed::new(), &builtins, &NoNames), None, "an update");
     }
 
     #[test]
     fn only_codex_titles_a_tool_with_a_dot() {
         let mut data = json!({"title": "README.md", "toolKind": "other"});
-        merge_label(&mut data, None, Bare::None, &Renamed::new(), &NoNames);
+        merge_label(&mut data, None, Bare::None, &Renamed::new(), &all_builtins(), &NoNames);
         assert!(data.get("tool").is_none());
     }
 
@@ -321,21 +329,22 @@ mod tests {
     fn antigravity_unknown_memory_tools_stay_visible_and_non_antigravity_ignores_underscores() {
         let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "antigravity", "cwd": "/tmp"}))
             .expect("a bot config");
-        let mark = |mut data: Value, bare: Bare| {
-            merge_label(&mut data, None, bare, &Renamed::new(), &NoNames);
+        let builtins = all_builtins();
+        let mark = |mut data: Value, bare: Bare, supplied: &BTreeSet<String>| {
+            merge_label(&mut data, None, bare, &Renamed::new(), supplied, &NoNames);
             mark_bookkeeping(&cfg, &mut data);
             data
         };
 
         // Confirmed Codync built-ins on Antigravity get bookkeeping & human labels.
-        let send = mark(json!({"title": "chat_send_message"}), Bare::Underscored);
+        let send = mark(json!({"title": "chat_send_message"}), Bare::Underscored, &builtins);
         assert_eq!((send["bookkeeping"].as_bool(), activity(&send)), (Some(true), "Typing…"));
-        let edit = mark(json!({"title": "memory_edit_memory"}), Bare::Underscored);
+        let edit = mark(json!({"title": "memory_edit_memory"}), Bare::Underscored, &builtins);
         assert_eq!((edit["bookkeeping"].as_bool(), activity(&edit)), (Some(true), "Thinking…"));
 
         // Unknown underscored or dotted memory_* calls must NEVER be hidden as Codync memory bookkeeping.
         for title in ["memory_unknown_tool", "memory_tools.lookup"] {
-            let entry = mark(json!({"title": title}), Bare::Underscored);
+            let entry = mark(json!({"title": title}), Bare::Underscored, &builtins);
             assert!(entry.get("tool").is_none(), "{title} stays unlabeled");
             assert_eq!(entry["bookkeeping"], false, "{title} stays visible");
             assert_eq!(activity(&entry), title);
@@ -344,15 +353,38 @@ mod tests {
         // Non-Antigravity backends do not treat underscored titles as Codync built-ins.
         for bare in [Bare::None, Bare::Dotted] {
             for title in ["memory_edit_memory", "memory_unknown_tool", "chat_send_message"] {
-                let entry = mark(json!({"title": title}), bare);
+                let entry = mark(json!({"title": title}), bare, &builtins);
                 assert!(entry.get("tool").is_none(), "{title} ignored for {bare:?}");
                 assert_eq!(entry["bookkeeping"], false, "{title} not bookkeeping for {bare:?}");
             }
         }
         // On Codex, `memory_tools.lookup` is an external MCP server, never Codync's `memory` bookkeeping.
-        let codex_ext = mark(json!({"title": "memory_tools.lookup"}), Bare::Dotted);
+        let codex_ext = mark(json!({"title": "memory_tools.lookup"}), Bare::Dotted, &builtins);
         assert_eq!(codex_ext["tool"]["icon"], "mcp");
         assert_eq!(codex_ext["bookkeeping"], false);
+
+        // When `computer` or `memory` is NOT supplied by the session, custom connectors sharing those names
+        // stay visible as external calls (never Nimbus built-in labels or bookkeeping).
+        let chat_only = BTreeSet::from(["chat".to_owned()]);
+        let agy_computer = mark(json!({"title": "computer_list_apps"}), Bare::Underscored, &chat_only);
+        assert!(agy_computer.get("tool").is_none());
+        assert_eq!(
+            (agy_computer["bookkeeping"].as_bool(), activity(&agy_computer)),
+            (Some(false), "computer_list_apps")
+        );
+        for (title, bare) in [("mcp__computer__list_apps", Bare::None), ("computer.list_apps", Bare::Dotted)] {
+            let entry = mark(json!({"title": title}), bare, &chat_only);
+            assert_eq!((entry["tool"]["icon"].as_str(), activity(&entry)), (Some("mcp"), "Computer · List apps"));
+            assert_eq!(entry["bookkeeping"], false);
+        }
+        for (title, bare) in [
+            ("memory_edit_memory", Bare::Underscored),
+            ("mcp__memory__edit_memory", Bare::None),
+            ("memory.edit_memory", Bare::Dotted),
+        ] {
+            let entry = mark(json!({"title": title}), bare, &chat_only);
+            assert_eq!(entry["bookkeeping"], false, "{title} isn't bookkeeping when memory wasn't supplied");
+        }
     }
 
     #[test]

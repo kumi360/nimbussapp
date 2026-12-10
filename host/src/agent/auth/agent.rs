@@ -35,12 +35,23 @@ pub(crate) async fn start_with(
     login_profile: Option<&str>,
     extra: &[(&str, &str)],
 ) -> Result<Started> {
-    // Keep every candidate (local CLI first, registry build fallback second): `resolve` runs lazily in the loop,
-    // so a working local CLI never triggers a download while a failing/older CLI still falls back to the registry.
-    let candidates = backends::launch_candidates(backend)?;
+    let candidates = auth_candidates(backend, backends::launch_candidates(backend)?);
     let (mut env, grants) = launch_env(store, backend, login_profile)?;
     env.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
     start_candidates(backend, candidates, env, grants).await
+}
+
+/// Candidates for sign-in, model discovery, and usage probes.
+///
+/// Non-Antigravity harnesses keep only the installed CLI when there is one (e.g. OpenCode 1.x must not fall back to
+/// the registry 2.x build against the user's database without `bot::launch`'s isolated DB path). Antigravity retains
+/// its registry fallback so an older/broken local `agy` falls back cleanly to `antigravity-acp`, while a working
+/// local `agy` finishes on iteration 0 without resolving the registry build.
+fn auth_candidates(backend: &str, mut candidates: Vec<Candidate>) -> Vec<Candidate> {
+    if backends::agent_id(backend) != "antigravity" && matches!(candidates.first(), Some(Candidate::Ready(_))) {
+        candidates.truncate(1);
+    }
+    candidates
 }
 
 async fn start_candidates(
@@ -184,6 +195,26 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn auth_candidates_retains_fallback_only_for_antigravity() {
+        let pair = || {
+            vec![
+                Candidate::Ready(Cmd { program: "'/usr/local/bin/cli'".into(), args: "acp".into() }),
+                Candidate::Build(json!({"id": "registry-build"})),
+            ]
+        };
+        assert_eq!(auth_candidates("antigravity", pair()).len(), 2, "antigravity retains registry fallback");
+        assert_eq!(auth_candidates("antigravity-acp", pair()).len(), 2, "antigravity alias retains registry fallback");
+        assert_eq!(
+            auth_candidates("opencode", pair()).len(),
+            1,
+            "opencode keeps only its installed CLI so 1.x never falls back to registry 2.x"
+        );
+        assert_eq!(auth_candidates("cursor", pair()).len(), 1, "other harnesses keep only the installed CLI");
+        let build_only = vec![Candidate::Build(json!({"id": "opencode"}))];
+        assert_eq!(auth_candidates("opencode", build_only).len(), 1, "registry-only backends stay runnable");
     }
 
     #[tokio::test]

@@ -298,6 +298,7 @@ impl Actor {
                 conn.mode_set.remove(sid);
                 conn.usage.remove(sid);
                 conn.renamed.remove(sid);
+                conn.builtins.remove(sid);
                 self.applied_system.remove(sid);
             }
             Err(error) => {
