@@ -437,12 +437,12 @@ pub fn start(hub: &Arc<Hub>) {
                     Some(Msg::Event(e)) => pending.push(e),
                     Some(Msg::Report(r)) => errors::capture_report(&hub, r),
                     Some(Msg::Flush(done)) => {
-                        flush(&hub, &mut pending).await;
+                        flush(&hub, &mut pending);
                         let _ = done.send(());
                     }
                     None => return,
                 },
-                _ = tick.tick() => flush(&hub, &mut pending).await,
+                _ = tick.tick() => flush(&hub, &mut pending),
             }
             if pending.len() > MAX_PENDING {
                 pending.drain(..pending.len() - MAX_PENDING);
@@ -451,9 +451,9 @@ pub fn start(hub: &Arc<Hub>) {
     });
 }
 
-async fn flush(hub: &Hub, pending: &mut Vec<Value>) {
+fn flush(hub: &Hub, pending: &mut Vec<Value>) {
     let on = hub.analytics.state();
-    let sent = on && !pending.is_empty() && send(pending).await;
+    let sent = on && !pending.is_empty() && send(pending);
     if sent || !on {
         pending.clear();
     }
@@ -468,7 +468,7 @@ pub async fn flush_now(hub: &Hub) {
     }
 }
 
-async fn send(_batch: &[Value]) -> bool {
+fn send(_batch: &[Value]) -> bool {
     // Nimbus C1 disables outbound PostHog analytics; never post to PostHog.
     true
 }

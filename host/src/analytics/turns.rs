@@ -591,6 +591,7 @@ mod tests {
         use crate::agent::fallback::Reason;
         use crate::chat::calls::context::tests::hub;
         let hub = hub();
+        hub.analytics.set_enabled(&hub.store, true).expect("enable analytics");
         agent_fell_back(&hub, "claude", false, Reason::UsageLimit, StepKind::Model);
         agent_fell_back(&hub, "codex", true, Reason::SignedOut, StepKind::Login);
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
@@ -606,6 +607,7 @@ mod tests {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
+        hub.analytics.set_enabled(&hub.store, true).expect("enable analytics");
         let own = bot("b1", "Ada", "/tmp");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..own.clone() };
         // Its box holds no task at work any more: a run the user stopped has ended by the time its turn does.

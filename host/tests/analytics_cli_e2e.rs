@@ -33,15 +33,15 @@ async fn sharing(host: &Host) -> bool {
 async fn analytics_command_reaches_the_running_host_or_its_next_start() {
     let mut host = Host::start().await;
     let port = host.base.rsplit(':').next().unwrap().to_owned();
-    assert!(sharing(&host).await, "on by default");
+    assert!(!sharing(&host).await, "off by default");
 
-    analytics(&host.home, "off", &port).unwrap();
-    assert!(!sharing(&host).await, "the running host heard it");
+    analytics(&host.home, "on", &port).unwrap();
+    assert!(sharing(&host).await, "the running host heard it");
 
-    let refused = analytics(&host.home, "on", &free_port()).unwrap_err();
+    let refused = analytics(&host.home, "off", &free_port()).unwrap_err();
     assert!(refused.contains("pass its --port"), "{refused}");
-    assert!(!sharing(&host).await, "nothing saved behind the running host");
+    assert!(sharing(&host).await, "nothing saved behind the running host");
 
-    host.restart(|home| analytics(home, "on", &free_port()).unwrap()).await;
-    assert!(sharing(&host).await, "saved while stopped, read at start");
+    host.restart(|home| analytics(home, "off", &free_port()).unwrap()).await;
+    assert!(!sharing(&host).await, "saved while stopped, read at start");
 }

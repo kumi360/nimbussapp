@@ -513,6 +513,7 @@ mod tests {
     #[tokio::test]
     async fn a_computer_that_never_chose_deletes_threads_past_thirty_days() {
         let hub = ended_thread(40);
+        hub.analytics.set_enabled(&hub.store, true).expect("enable analytics");
         super::super::age(&hub, "b1");
         prune(&hub);
         assert!(super::super::entries(&hub, "b1", THREAD, 500).is_err(), "40 days is past the default");
@@ -522,6 +523,7 @@ mod tests {
     #[tokio::test]
     async fn a_chosen_thirty_days_deletes_at_once_and_says_it_was_chosen() {
         let hub = ended_thread(40);
+        hub.analytics.set_enabled(&hub.store, true).expect("enable analytics");
         super::super::age(&hub, "b1");
         set_keep_days(&hub, 30).expect("set");
         assert!(super::super::entries(&hub, "b1", THREAD, 500).is_err(), "no wait for a choice");
