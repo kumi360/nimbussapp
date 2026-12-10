@@ -1,6 +1,7 @@
 //! Starting an agent for a check, and letting it sign itself in.
 
 use super::{check, launch_env, probe_dir};
+use crate::keeper::client::Grants;
 use crate::store::Store;
 use anyhow::{Context, Result, anyhow, bail};
 use codync_agent::acp::{self, Acp, Incoming};
@@ -34,13 +35,20 @@ pub(crate) async fn start_with(
     login_profile: Option<&str>,
     extra: &[(&str, &str)],
 ) -> Result<Started> {
-    let mut candidates = backends::launch_candidates(backend)?;
-    // The installed CLI alone when there is one: resolving the registry build can mean a long download.
-    if matches!(candidates.first(), Some(Candidate::Ready(_))) {
-        candidates.truncate(1);
-    }
-    let (mut env, mut grants) = launch_env(store, backend, login_profile)?;
+    // Keep every candidate (local CLI first, registry build fallback second): `resolve` runs lazily in the loop,
+    // so a working local CLI never triggers a download while a failing/older CLI still falls back to the registry.
+    let candidates = backends::launch_candidates(backend)?;
+    let (mut env, grants) = launch_env(store, backend, login_profile)?;
     env.extend(extra.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
+    start_candidates(backend, candidates, env, grants).await
+}
+
+async fn start_candidates(
+    backend: &str,
+    candidates: Vec<Candidate>,
+    env: Vec<(String, String)>,
+    mut grants: Grants,
+) -> Result<Started> {
     let dir = probe_dir();
     tokio::fs::create_dir_all(&dir).await?;
     let mut last = None;
@@ -156,5 +164,95 @@ async fn sign_in(acp: &Acp, inbox: &mut mpsc::UnboundedReceiver<Incoming>, metho
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("codync-auth-agent-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            Self(dir)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn start_candidates_retains_and_uses_fallback_only_when_first_fails() {
+        let dir = TempDir::new();
+        let failing_path = dir.0.join("fail.py");
+        std::fs::write(&failing_path, "import sys\nsys.stderr.write('unknown command: acp\\n')\nsys.exit(1)\n")
+            .expect("write failing fixture");
+        let ok_path = dir.0.join("ok.py");
+        std::fs::write(
+            &ok_path,
+            concat!(
+                "import json, sys\n",
+                "for line in sys.stdin:\n",
+                "    msg = json.loads(line)\n",
+                "    if msg.get('method') == 'initialize':\n",
+                "        resp = {'jsonrpc': '2.0', 'id': msg['id'], 'result': {'protocolVersion': 1, 'agentInfo': {'name': 'fallback-acp'}}}\n",
+                "        print(json.dumps(resp), flush=True)\n",
+            ),
+        )
+        .expect("write responder fixture");
+        let cmd_for = |path: &PathBuf| Cmd { program: codync_agent::shell::python(path), args: String::new() };
+        let unresolvable_registry = || {
+            Candidate::Build(json!({
+                "id": "antigravity-acp",
+                "name": "Antigravity",
+                "distribution": {},
+            }))
+        };
+
+        // First candidate fails to initialize -> falls back to the second candidate and succeeds.
+        let expected_program = cmd_for(&ok_path).program;
+        let started = start_candidates(
+            "antigravity",
+            vec![Candidate::Ready(cmd_for(&failing_path)), Candidate::Ready(cmd_for(&ok_path))],
+            vec![],
+            Grants::default(),
+        )
+        .await
+        .expect("fallback candidate succeeds");
+        assert_eq!(started.init["agentInfo"]["name"], "fallback-acp");
+        assert_eq!(started.cmd.program, expected_program);
+        started.acp.kill().await;
+
+        // First candidate succeeds -> registry fallback is never resolved.
+        let started = start_candidates(
+            "antigravity",
+            vec![Candidate::Ready(cmd_for(&ok_path)), unresolvable_registry()],
+            vec![],
+            Grants::default(),
+        )
+        .await
+        .expect("working local candidate skips registry build");
+        assert_eq!(started.init["agentInfo"]["name"], "fallback-acp");
+        started.acp.kill().await;
+
+        // First candidate fails -> registry fallback IS attempted instead of being truncated away.
+        let err = start_candidates(
+            "antigravity",
+            vec![Candidate::Ready(cmd_for(&failing_path)), unresolvable_registry()],
+            vec![],
+            Grants::default(),
+        )
+        .await
+        .err()
+        .expect("empty registry distribution fails when reached");
+        assert!(
+            !err.to_string().contains("unknown command: acp"),
+            "error should come from the registry fallback candidate, not the first candidate: {err:#}"
+        );
     }
 }

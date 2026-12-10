@@ -212,20 +212,31 @@ fn local_antigravity_forwards_gemini_home_via_gemini_dir() {
     let local =
         registry::Cmd { program: "'/usr/local/bin/agy'".into(), args: "acp --app-data-dir=antigravity-acp".into() };
     let slot = "/tmp/codync slots/account 1";
+    let inherited = "/tmp/host gemini home";
     let env = vec![("GEMINI_HOME".into(), slot.into())];
     assert_eq!(
-        acp_command("antigravity", &local, &env),
+        acp_command_with("antigravity", &local, &env, Some(inherited)),
         format!("'/usr/local/bin/agy' acp --app-data-dir=antigravity-acp --gemini-dir {}", shell::quote(slot)),
-        "local agy acp gets the account slot via --gemini-dir"
+        "explicit GEMINI_HOME in env wins over inherited host GEMINI_HOME"
     );
     assert_eq!(
-        acp_command("antigravity", &local, &[]),
+        acp_command_with("antigravity", &local, &[], Some(inherited)),
+        format!("'/usr/local/bin/agy' acp --app-data-dir=antigravity-acp --gemini-dir {}", shell::quote(inherited)),
+        "absent from env falls back to inherited host GEMINI_HOME"
+    );
+    assert_eq!(
+        acp_command_with("antigravity", &local, &[("GEMINI_HOME".into(), String::new())], Some(inherited)),
         "'/usr/local/bin/agy' acp --app-data-dir=antigravity-acp",
-        "no --gemini-dir when GEMINI_HOME is unset"
+        "explicit empty GEMINI_HOME in env unsets it without falling back to host env"
+    );
+    assert_eq!(
+        acp_command_with("antigravity", &local, &[], None),
+        "'/usr/local/bin/agy' acp --app-data-dir=antigravity-acp",
+        "no --gemini-dir when GEMINI_HOME is unset everywhere"
     );
     let registry_build = registry::Cmd { program: "'/data/agents/antigravity-acp/server'".into(), args: String::new() };
     assert_eq!(
-        acp_command("antigravity", &registry_build, &env),
+        acp_command_with("antigravity", &registry_build, &env, Some(inherited)),
         "'/data/agents/antigravity-acp/server'",
         "registry builds keep reading GEMINI_HOME from env"
     );

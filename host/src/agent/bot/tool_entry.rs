@@ -2,7 +2,7 @@
 //! and which calls are the bot's own bookkeeping.
 
 use super::tool_input;
-use super::tool_label::{self, Fallback, Names};
+use super::tool_label::{self, Bare, Fallback, Names};
 use crate::chat::memory::files;
 use crate::hub::Hub;
 use crate::store::BotConfig;
@@ -152,13 +152,14 @@ impl Names for HubNames<'_> {
 }
 
 /// Writes a call's `input` (its arguments, secrets hidden and long ones cut) when the update carries them, and its
-/// `tool` label from its title, kind and arguments. `codex`: Codex titles an MCP call `server.tool` and gives it no
-/// kind. Returns the server and tool of a label that newly fell back to the tool's own name, for analytics, once per
+/// `tool` label from its title, kind and arguments. `bare`: how this backend titles MCP calls without `mcp__`
+/// (Codex uses `server.tool` when the call has no kind; Antigravity uses `server_tool` for known Codync built-ins).
+/// Returns the server and tool of a label that newly fell back to the tool's own name, for analytics, once per
 /// call however many updates relabel it.
 pub(super) fn merge_label(
     data: &mut Value,
     input: Option<&Value>,
-    codex: bool,
+    bare: Bare,
     renamed: &Renamed,
     names: &dyn Names,
 ) -> Option<(Fallback, String, String)> {
@@ -166,8 +167,12 @@ pub(super) fn merge_label(
         data["input"] = kept;
     }
     let title = data["title"].as_str().unwrap_or_default();
-    let dotted = codex && data["toolKind"].as_str().is_none_or(|kind| kind == "other");
-    let Some((label, fallback)) = tool_label::label(title, dotted, &data["input"], renamed, names) else {
+    let bare = match bare {
+        Bare::Dotted if data["toolKind"].as_str().is_none_or(|kind| kind == "other") => Bare::Dotted,
+        Bare::Dotted => Bare::None,
+        other => other,
+    };
+    let Some((label, fallback)) = tool_label::label(title, bare, &data["input"], renamed, names) else {
         if let Some(map) = data.as_object_mut() {
             map.remove("tool");
         }
@@ -212,7 +217,7 @@ mod tests {
     fn marked_with(mut data: Value, renamed: &Renamed) -> Value {
         let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "codex", "cwd": "/tmp"}))
             .expect("a bot config");
-        merge_label(&mut data, None, true, renamed, &NoNames);
+        merge_label(&mut data, None, Bare::Dotted, renamed, &NoNames);
         mark_bookkeeping(&cfg, &mut data);
         data
     }
@@ -284,7 +289,7 @@ mod tests {
     fn a_label_is_written_and_follows_the_title() {
         let mut data = json!({"title": "chat.add_task", "toolKind": "other"});
         let codex_item = json!({"title": "Fix login", "token": "sk-1"});
-        assert_eq!(merge_label(&mut data, Some(&codex_item), true, &Renamed::new(), &NoNames), None);
+        assert_eq!(merge_label(&mut data, Some(&codex_item), Bare::Dotted, &Renamed::new(), &NoNames), None);
         assert_eq!(
             data["tool"],
             json!({"server": "chat", "name": "add_task", "title": "Add task: Fix login", "icon": "task"})
@@ -293,23 +298,61 @@ mod tests {
         assert_ne!(data["input"]["token"], "sk-1", "a credential is hidden");
         data["title"] = "ls -la".into();
         data["toolKind"] = "execute".into();
-        merge_label(&mut data, None, true, &Renamed::new(), &NoNames);
+        merge_label(&mut data, None, Bare::Dotted, &Renamed::new(), &NoNames);
         assert!(data.get("tool").is_none(), "a call that is no longer a tool's drops its label");
     }
 
     #[test]
     fn a_fallback_is_reported_once_per_call() {
         let mut data = json!({"title": "mcp__routines__brand_new_tool"});
-        let first = merge_label(&mut data, None, false, &Renamed::new(), &NoNames);
+        let first = merge_label(&mut data, None, Bare::None, &Renamed::new(), &NoNames);
         assert_eq!(first, Some((Fallback::UnknownBuiltIn, "routines".into(), "brand_new_tool".into())));
-        assert_eq!(merge_label(&mut data, None, false, &Renamed::new(), &NoNames), None, "an update");
+        assert_eq!(merge_label(&mut data, None, Bare::None, &Renamed::new(), &NoNames), None, "an update");
     }
 
     #[test]
     fn only_codex_titles_a_tool_with_a_dot() {
         let mut data = json!({"title": "README.md", "toolKind": "other"});
-        merge_label(&mut data, None, false, &Renamed::new(), &NoNames);
+        merge_label(&mut data, None, Bare::None, &Renamed::new(), &NoNames);
         assert!(data.get("tool").is_none());
+    }
+
+    #[test]
+    fn antigravity_unknown_memory_tools_stay_visible_and_non_antigravity_ignores_underscores() {
+        let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "antigravity", "cwd": "/tmp"}))
+            .expect("a bot config");
+        let mark = |mut data: Value, bare: Bare| {
+            merge_label(&mut data, None, bare, &Renamed::new(), &NoNames);
+            mark_bookkeeping(&cfg, &mut data);
+            data
+        };
+
+        // Confirmed Codync built-ins on Antigravity get bookkeeping & human labels.
+        let send = mark(json!({"title": "chat_send_message"}), Bare::Underscored);
+        assert_eq!((send["bookkeeping"].as_bool(), activity(&send)), (Some(true), "Typing…"));
+        let edit = mark(json!({"title": "memory_edit_memory"}), Bare::Underscored);
+        assert_eq!((edit["bookkeeping"].as_bool(), activity(&edit)), (Some(true), "Thinking…"));
+
+        // Unknown underscored or dotted memory_* calls must NEVER be hidden as Codync memory bookkeeping.
+        for title in ["memory_unknown_tool", "memory_tools.lookup"] {
+            let entry = mark(json!({"title": title}), Bare::Underscored);
+            assert!(entry.get("tool").is_none(), "{title} stays unlabeled");
+            assert_eq!(entry["bookkeeping"], false, "{title} stays visible");
+            assert_eq!(activity(&entry), title);
+        }
+
+        // Non-Antigravity backends do not treat underscored titles as Codync built-ins.
+        for bare in [Bare::None, Bare::Dotted] {
+            for title in ["memory_edit_memory", "memory_unknown_tool", "chat_send_message"] {
+                let entry = mark(json!({"title": title}), bare);
+                assert!(entry.get("tool").is_none(), "{title} ignored for {bare:?}");
+                assert_eq!(entry["bookkeeping"], false, "{title} not bookkeeping for {bare:?}");
+            }
+        }
+        // On Codex, `memory_tools.lookup` is an external MCP server, never Codync's `memory` bookkeeping.
+        let codex_ext = mark(json!({"title": "memory_tools.lookup"}), Bare::Dotted);
+        assert_eq!(codex_ext["tool"]["icon"], "mcp");
+        assert_eq!(codex_ext["bookkeeping"], false);
     }
 
     #[test]

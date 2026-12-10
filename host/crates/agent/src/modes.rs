@@ -165,13 +165,15 @@ impl Modes {
         own.filter(|m| self.rank_of(m) <= limit).or_else(|| self.freest_within(limit))
     }
 
-    /// How freely `mode` lets this agent act: its Auto mode ranks as Auto; any other the higher of what its id and
-    /// name say, [`UNKNOWN`] when neither says.
+    /// How freely `mode` lets this agent act: the higher of what its id and name say (so legacy `auto_edit` stays
+    /// at its edit-only rank even when it stands in as Auto), [`AUTO_RANK`] for an unranked Auto mode, and
+    /// [`UNKNOWN`] when neither says.
     fn rank_of(&self, mode: &Mode) -> u8 {
+        let known = rank(&mode.id).into_iter().chain(rank(&mode.name)).max();
         if self.auto.as_deref() == Some(mode.id.as_str()) {
-            return AUTO_RANK;
+            return known.unwrap_or(AUTO_RANK);
         }
-        rank(&mode.id).into_iter().chain(rank(&mode.name)).max().unwrap_or(UNKNOWN)
+        known.unwrap_or(UNKNOWN)
     }
 
     /// What clients offer: `[{id, name, description}]`, the Auto mode first and listed as [`AUTO`], so a bot's choice
@@ -479,6 +481,9 @@ mod tests {
             assert_eq!(modern.under(Some(AUTO), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
             assert_eq!(modern.under(Some(AUTO), Ceiling::ReadOnly).map(|m| m.id.as_str()), Some("plan"));
             assert_eq!(switch(Some(&modern), Some("plan")), Switch::To(&modern.list[3]));
+            assert_eq!(switch(Some(&modern), Some("yolo")), Switch::StandIn(&modern.list[2]));
+            assert_eq!(switch(Some(&modern), Some("auto_edit")), Switch::StandIn(&modern.list[1]));
+            assert_eq!(modern.under(Some("yolo"), Ceiling::Auto).map(|m| m.id.as_str()), Some("auto"));
         }
 
         // Legacy Antigravity 1.5.2 (registry `antigravity-acp`): no `auto`, falls back to `auto_edit` (never `yolo`).
@@ -495,7 +500,13 @@ mod tests {
         assert_eq!(ids, ["auto", "default", "yolo"], "legacy auto_edit is exposed first as Codync auto");
         assert_eq!(catalog[0]["name"], "Auto Edit");
         assert_eq!(switch(Some(&legacy), Some(AUTO)), Switch::To(&legacy.list[1]));
+        assert_eq!(
+            switch(Some(&legacy), Some("accept-edits")),
+            Switch::StandIn(&legacy.list[1]),
+            "auto_edit keeps its edit-only rank (2) so accept-edits stands in with auto_edit, not default"
+        );
         assert_eq!(legacy.under(Some(AUTO), Ceiling::Auto).map(|m| m.id.as_str()), Some("auto_edit"));
+        assert_eq!(legacy.under(Some("accept-edits"), Ceiling::Auto).map(|m| m.id.as_str()), Some("auto_edit"));
         assert_eq!(legacy.under(Some("yolo"), Ceiling::Auto).map(|m| m.id.as_str()), Some("auto_edit"));
         assert_eq!(legacy.under(Some(AUTO), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
         assert_eq!(switch(Some(&legacy), Some("yolo")), Switch::To(&legacy.list[2]), "explicit choice stays");

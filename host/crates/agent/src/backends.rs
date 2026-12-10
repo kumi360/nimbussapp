@@ -251,16 +251,30 @@ pub fn launch_candidates(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
 /// The shell command to start `cmd` for `backend` with `env`.
 ///
 /// Local `agy acp` ignores `GEMINI_HOME` and only accepts `--gemini-dir`, so forward the
-/// account slot's `GEMINI_HOME` onto the command line while leaving registry builds untouched.
+/// effective `GEMINI_HOME` (from `env`, falling back to the host process environment when absent)
+/// onto the command line while leaving registry builds untouched.
 pub fn acp_command(backend: &str, cmd: &registry::Cmd, env: &[(String, String)]) -> String {
+    let inherited = std::env::var("GEMINI_HOME").ok();
+    acp_command_with(backend, cmd, env, inherited.as_deref())
+}
+
+fn acp_command_with(
+    backend: &str,
+    cmd: &registry::Cmd,
+    env: &[(String, String)],
+    inherited_gemini_home: Option<&str>,
+) -> String {
     let mut command = cmd.acp();
-    if agent_id(backend) == "antigravity"
-        && cmd.args.contains("--app-data-dir=")
-        && !cmd.args.contains("--gemini-dir")
-        && let Some((_, dir)) = env.iter().rev().find(|(k, _)| k == "GEMINI_HOME").filter(|(_, v)| !v.is_empty())
+    if agent_id(backend) == "antigravity" && cmd.args.contains("--app-data-dir=") && !cmd.args.contains("--gemini-dir")
     {
-        command.push_str(" --gemini-dir ");
-        command.push_str(&shell::quote(dir));
+        let gemini_home = match env.iter().rev().find(|(k, _)| k == "GEMINI_HOME") {
+            Some((_, value)) => (!value.is_empty()).then_some(value.as_str()),
+            None => inherited_gemini_home.filter(|v| !v.is_empty()),
+        };
+        if let Some(dir) = gemini_home {
+            command.push_str(" --gemini-dir ");
+            command.push_str(&shell::quote(dir));
+        }
     }
     command
 }

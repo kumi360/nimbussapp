@@ -128,21 +128,43 @@ fn requested<'a>(server: &'a str, renamed: &'a Renamed) -> (&'a str, bool) {
         .map_or((server, !renamed.contains_key(server)), |(asked, _)| (asked.as_str(), true))
 }
 
+/// How a backend titles an MCP call without `mcp__` or `server-tool: tool`: Codex uses `server.tool`
+/// ([`Self::Dotted`]), Antigravity uses `server_tool` for Codync's built-ins ([`Self::Underscored`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bare {
+    None,
+    Dotted,
+    Underscored,
+}
+
 /// The call's label, and why it fell back to the tool's own name when it did. `None` for a call that isn't an MCP
-/// tool (a command, a file read), which keeps the agent's own title. `dotted` reads `server.tool` too ([`parse`]).
+/// tool (a command, a file read), which keeps the agent's own title. `bare` enables backend-specific bare titles.
 pub fn label(
     title: &str,
-    dotted: bool,
+    bare: Bare,
     input: &Value,
     renamed: &Renamed,
     names: &dyn Names,
 ) -> Option<(ToolLabel, Option<Fallback>)> {
-    let (server, tool) = parse(title, dotted).or_else(|| parse_builtin_underscored(title, renamed))?;
+    let (server, tool, underscored) = if let Some((server, tool)) = parse(title, bare == Bare::Dotted) {
+        (server, tool, false)
+    } else if bare == Bare::Underscored
+        && let Some((server, tool)) = parse_builtin_underscored(title, renamed)
+    {
+        (server, tool, true)
+    } else {
+        return None;
+    };
     let (server, ours) = requested(server, renamed);
     let made =
         |icon, title: String, site| ToolLabel { server: server.to_owned(), name: tool.to_owned(), title, icon, site };
     if ours && let Some((icon, title)) = built_in(server, tool, input, names) {
         return Some((made(icon, title, None), None));
+    }
+    // Single-underscore titles (`memory_foo`) are ambiguous with normal/external tools, so never guess an
+    // unknown Codync built-in (which would also hide `memory_*` calls as bookkeeping).
+    if underscored {
+        return None;
     }
     if ours && let Some(icon) = server_icon(server) {
         return Some((made(icon, words(tool), None), Some(Fallback::UnknownBuiltIn)));
@@ -353,7 +375,7 @@ mod tests {
     }
 
     fn of(title: &str, input: &Value) -> (ToolLabel, Option<Fallback>) {
-        label(title, true, input, &Renamed::new(), &Known).expect("a label")
+        label(title, Bare::Dotted, input, &Renamed::new(), &Known).expect("a label")
     }
 
     #[test]
@@ -371,7 +393,7 @@ mod tests {
     fn a_renamed_server_reads_as_codyncs() {
         let renamed = Renamed::from([("chat".to_owned(), "codync-chat".to_owned())]);
         for title in ["mcp__codync_chat__work_status", "codync-chat.work_status"] {
-            let (l, _) = label(title, true, &json!({}), &renamed, &Known).expect("label");
+            let (l, _) = label(title, Bare::Dotted, &json!({}), &renamed, &Known).expect("label");
             assert_eq!((l.server.as_str(), l.title.as_str()), ("chat", "Check tasks"), "{title}");
         }
     }
@@ -379,7 +401,7 @@ mod tests {
     #[test]
     fn the_users_own_server_under_a_name_codyncs_left_is_theirs() {
         let renamed = Renamed::from([("memory".to_owned(), "codync-memory".to_owned())]);
-        let (l, why) = label("memory.read_memory", true, &json!({}), &renamed, &Known).expect("label");
+        let (l, why) = label("memory.read_memory", Bare::Dotted, &json!({}), &renamed, &Known).expect("label");
         assert_eq!((l.title.as_str(), l.icon, why), ("Memory · Read memory", ToolIcon::Mcp, None));
     }
 
@@ -427,18 +449,31 @@ mod tests {
 
     #[test]
     fn plain_calls_keep_their_titles() {
-        assert!(label("Read src/main.rs", false, &json!({}), &Renamed::new(), &Known).is_none());
-        assert!(label("Terminal", false, &json!({}), &Renamed::new(), &Known).is_none());
-        assert!(label("read_file", false, &json!({}), &Renamed::new(), &Known).is_none());
-        assert!(label("run_command", false, &json!({}), &Renamed::new(), &Known).is_none());
-        assert!(label("unknown_tool", false, &json!({}), &Renamed::new(), &Known).is_none());
-        assert!(label("github_create_pull_request", false, &json!({}), &Renamed::new(), &Known).is_none());
+        for bare in [Bare::None, Bare::Underscored] {
+            assert!(label("Read src/main.rs", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("Terminal", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("read_file", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("run_command", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("unknown_tool", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("github_create_pull_request", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("memory_unknown_tool", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("memory_tools.lookup", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("chat_unknown_tool", bare, &json!({}), &Renamed::new(), &Known).is_none());
+        }
+        // Single-underscore titles only parse for Antigravity, never for other backends.
+        for bare in [Bare::None, Bare::Dotted] {
+            assert!(label("chat_add_task", bare, &json!({"title": "Fix"}), &Renamed::new(), &Known).is_none());
+            assert!(label("chat_send_message", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("memory_edit_memory", bare, &json!({}), &Renamed::new(), &Known).is_none());
+            assert!(label("memory_unknown_tool", bare, &json!({}), &Renamed::new(), &Known).is_none());
+        }
     }
 
     #[test]
     fn antigravity_single_underscore_builtin_tools_read_as_codyncs() {
         let (task, why) =
-            label("chat_add_task", false, &json!({"title": "Fix login"}), &Renamed::new(), &Known).expect("task");
+            label("chat_add_task", Bare::Underscored, &json!({"title": "Fix login"}), &Renamed::new(), &Known)
+                .expect("task");
         assert_eq!(
             (task.server.as_str(), task.name.as_str(), task.title.as_str(), task.icon, why),
             ("chat", "add_task", "Add task: Fix login", ToolIcon::Task, None)
@@ -446,7 +481,7 @@ mod tests {
         // Antigravity wraps MCP args under `input["arguments"]`.
         let (wrapped, _) = label(
             "chat_add_task",
-            false,
+            Bare::Underscored,
             &json!({"arguments": {"title": "Research ACP", "brief": "Check flags"}}),
             &Renamed::new(),
             &Known,
@@ -454,22 +489,29 @@ mod tests {
         .expect("wrapped args task");
         assert_eq!(wrapped.title, "Add task: Research ACP");
 
-        let (msg, _) = label("chat_send_message", false, &json!({}), &Renamed::new(), &Known).expect("send_message");
+        let (msg, _) =
+            label("chat_send_message", Bare::Underscored, &json!({}), &Renamed::new(), &Known).expect("send_message");
         assert_eq!(
             (msg.server.as_str(), msg.name.as_str(), msg.title.as_str(), msg.icon),
             ("chat", "send_message", "Send message", ToolIcon::Message)
         );
 
-        let (mem, _) = label("memory_edit_memory", false, &json!({}), &Renamed::new(), &Known).expect("edit_memory");
+        let (mem, _) =
+            label("memory_edit_memory", Bare::Underscored, &json!({}), &Renamed::new(), &Known).expect("edit_memory");
         assert_eq!(
             (mem.server.as_str(), mem.name.as_str(), mem.title.as_str(), mem.icon),
             ("memory", "edit_memory", "Update memory", ToolIcon::Memory)
         );
 
         let renamed = Renamed::from([("chat".to_owned(), "codync-chat".to_owned())]);
-        let (renamed_task, why) =
-            label("codync_chat_add_task", false, &json!({"arguments": {"title": "Ship fix"}}), &renamed, &Known)
-                .expect("renamed built-in");
+        let (renamed_task, why) = label(
+            "codync_chat_add_task",
+            Bare::Underscored,
+            &json!({"arguments": {"title": "Ship fix"}}),
+            &renamed,
+            &Known,
+        )
+        .expect("renamed built-in");
         assert_eq!(
             (renamed_task.server.as_str(), renamed_task.name.as_str(), renamed_task.title.as_str(), why),
             ("chat", "add_task", "Add task: Ship fix", None)
@@ -477,7 +519,7 @@ mod tests {
 
         let renamed_mem = Renamed::from([("memory".to_owned(), "codync-memory".to_owned())]);
         assert!(
-            label("memory_edit_memory", false, &json!({}), &renamed_mem, &Known).is_none(),
+            label("memory_edit_memory", Bare::Underscored, &json!({}), &renamed_mem, &Known).is_none(),
             "a server name Codync renamed away from isn't matched as Codync's underscored built-in"
         );
     }

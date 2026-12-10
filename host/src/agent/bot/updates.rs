@@ -2,6 +2,7 @@
 
 use super::fast_mode::Listing;
 use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
+use super::tool_label::Bare;
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
 use crate::chat::work::plan::gate;
@@ -302,8 +303,14 @@ impl Actor {
     /// own name.
     fn label_tool(&self, data: &mut Value, input: Option<&Value>, report: bool) {
         let names = HubNames { hub: &self.hub, bot: self.cfg.owner() };
-        let codex = self.adapter() == Adapter::Codex;
-        let fallback = merge_label(data, input, codex, self.renamed(), &names);
+        let bare = if self.adapter() == Adapter::Codex {
+            Bare::Dotted
+        } else if codync_agent::backends::agent_id(&self.cfg.backend) == "antigravity" {
+            Bare::Underscored
+        } else {
+            Bare::None
+        };
+        let fallback = merge_label(data, input, bare, self.renamed(), &names);
         let Some((why, server, tool)) = fallback.filter(|_| report) else { return };
         let properties = json!({"reason": why.as_str(), "server": server, "tool": tool});
         crate::analytics::capture(
