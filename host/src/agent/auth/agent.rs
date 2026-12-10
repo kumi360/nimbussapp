@@ -56,7 +56,8 @@ pub(crate) async fn start_with(
             }
         };
         let turn = acp::first_session::turn(backend).await;
-        let (acp, mut rx) = match Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), &env) {
+        let (acp, mut rx) = match Acp::spawn(&backends::acp_command(backend, &cmd, &env), &dir.to_string_lossy(), &env)
+        {
             Ok(v) => v,
             Err(e) => {
                 last = Some(e);

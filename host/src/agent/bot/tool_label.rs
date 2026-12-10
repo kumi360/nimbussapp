@@ -95,6 +95,30 @@ fn named<'a>((server, tool): (&'a str, &'a str)) -> Option<(&'a str, &'a str)> {
     (word(server) && word(tool)).then_some((server, tool))
 }
 
+/// Antigravity joins `<server>_<tool>` with a single underscore; match only Codync's own servers
+/// (or their renamed names) so normal `snake_case` tools like `read_file` or `run_command` never match.
+fn parse_builtin_underscored<'a>(title: &'a str, renamed: &Renamed) -> Option<(&'a str, &'a str)> {
+    let t = title.trim();
+    // Check renamed built-ins first so `codync_chat_add_task` doesn't split on the `codync` server.
+    for (asked, known) in renamed {
+        if server_icon(asked).is_none() {
+            continue;
+        }
+        let underscored = known.replace('-', "_");
+        for prefix in [known.as_str(), underscored.as_str()] {
+            if let Some(rest) = t.strip_prefix(prefix).and_then(|s| s.strip_prefix('_')) {
+                let server = &t[..prefix.len()];
+                return named((server, rest));
+            }
+        }
+    }
+    let (server, tool) = t.split_once('_')?;
+    if !renamed.contains_key(server) && server_icon(server).is_some() {
+        return named((server, tool));
+    }
+    None
+}
+
 /// The server as Codync requested it, for one the agent knows by another name (`codync-chat`, `codync_chat`), and
 /// whether it is one of Codync's: a server under a name Codync's was renamed away from is the user's own.
 fn requested<'a>(server: &'a str, renamed: &'a Renamed) -> (&'a str, bool) {
@@ -113,7 +137,7 @@ pub fn label(
     renamed: &Renamed,
     names: &dyn Names,
 ) -> Option<(ToolLabel, Option<Fallback>)> {
-    let (server, tool) = parse(title, dotted)?;
+    let (server, tool) = parse(title, dotted).or_else(|| parse_builtin_underscored(title, renamed))?;
     let (server, ours) = requested(server, renamed);
     let made =
         |icon, title: String, site| ToolLabel { server: server.to_owned(), name: tool.to_owned(), title, icon, site };
@@ -146,7 +170,12 @@ fn server_icon(server: &str) -> Option<ToolIcon> {
 /// The sentence for one of Codync's own tools, with what its arguments say (a task's title, a bot's name).
 fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Option<(ToolIcon, String)> {
     use ToolIcon as I;
-    let arg = |key: &str| input[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    // Antigravity wraps MCP tool arguments under `input["arguments"]`; read top-level first and fall back there.
+    let nested = input.get("arguments").filter(|v| v.is_object());
+    let str_arg = |obj: &Value, key: &str| {
+        obj.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+    };
+    let arg = |key: &str| str_arg(input, key).or_else(|| nested.and_then(|args| str_arg(args, key)));
     let with = |icon, plain: &str, template: &str, token: &str, value: Option<String>| {
         Some((icon, value.map_or_else(|| plain.to_owned(), |v| template.replace(token, &v))))
     };
@@ -400,6 +429,57 @@ mod tests {
     fn plain_calls_keep_their_titles() {
         assert!(label("Read src/main.rs", false, &json!({}), &Renamed::new(), &Known).is_none());
         assert!(label("Terminal", false, &json!({}), &Renamed::new(), &Known).is_none());
+        assert!(label("read_file", false, &json!({}), &Renamed::new(), &Known).is_none());
+        assert!(label("run_command", false, &json!({}), &Renamed::new(), &Known).is_none());
+        assert!(label("unknown_tool", false, &json!({}), &Renamed::new(), &Known).is_none());
+        assert!(label("github_create_pull_request", false, &json!({}), &Renamed::new(), &Known).is_none());
+    }
+
+    #[test]
+    fn antigravity_single_underscore_builtin_tools_read_as_codyncs() {
+        let (task, why) =
+            label("chat_add_task", false, &json!({"title": "Fix login"}), &Renamed::new(), &Known).expect("task");
+        assert_eq!(
+            (task.server.as_str(), task.name.as_str(), task.title.as_str(), task.icon, why),
+            ("chat", "add_task", "Add task: Fix login", ToolIcon::Task, None)
+        );
+        // Antigravity wraps MCP args under `input["arguments"]`.
+        let (wrapped, _) = label(
+            "chat_add_task",
+            false,
+            &json!({"arguments": {"title": "Research ACP", "brief": "Check flags"}}),
+            &Renamed::new(),
+            &Known,
+        )
+        .expect("wrapped args task");
+        assert_eq!(wrapped.title, "Add task: Research ACP");
+
+        let (msg, _) = label("chat_send_message", false, &json!({}), &Renamed::new(), &Known).expect("send_message");
+        assert_eq!(
+            (msg.server.as_str(), msg.name.as_str(), msg.title.as_str(), msg.icon),
+            ("chat", "send_message", "Send message", ToolIcon::Message)
+        );
+
+        let (mem, _) = label("memory_edit_memory", false, &json!({}), &Renamed::new(), &Known).expect("edit_memory");
+        assert_eq!(
+            (mem.server.as_str(), mem.name.as_str(), mem.title.as_str(), mem.icon),
+            ("memory", "edit_memory", "Update memory", ToolIcon::Memory)
+        );
+
+        let renamed = Renamed::from([("chat".to_owned(), "codync-chat".to_owned())]);
+        let (renamed_task, why) =
+            label("codync_chat_add_task", false, &json!({"arguments": {"title": "Ship fix"}}), &renamed, &Known)
+                .expect("renamed built-in");
+        assert_eq!(
+            (renamed_task.server.as_str(), renamed_task.name.as_str(), renamed_task.title.as_str(), why),
+            ("chat", "add_task", "Add task: Ship fix", None)
+        );
+
+        let renamed_mem = Renamed::from([("memory".to_owned(), "codync-memory".to_owned())]);
+        assert!(
+            label("memory_edit_memory", false, &json!({}), &renamed_mem, &Known).is_none(),
+            "a server name Codync renamed away from isn't matched as Codync's underscored built-in"
+        );
     }
 
     #[test]

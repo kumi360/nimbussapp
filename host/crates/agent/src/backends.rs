@@ -248,6 +248,23 @@ pub fn launch_candidates(id: &str) -> anyhow::Result<Vec<registry::Candidate>> {
     Ok(out)
 }
 
+/// The shell command to start `cmd` for `backend` with `env`.
+///
+/// Local `agy acp` ignores `GEMINI_HOME` and only accepts `--gemini-dir`, so forward the
+/// account slot's `GEMINI_HOME` onto the command line while leaving registry builds untouched.
+pub fn acp_command(backend: &str, cmd: &registry::Cmd, env: &[(String, String)]) -> String {
+    let mut command = cmd.acp();
+    if agent_id(backend) == "antigravity"
+        && cmd.args.contains("--app-data-dir=")
+        && !cmd.args.contains("--gemini-dir")
+        && let Some((_, dir)) = env.iter().rev().find(|(k, _)| k == "GEMINI_HOME").filter(|(_, v)| !v.is_empty())
+    {
+        command.push_str(" --gemini-dir ");
+        command.push_str(&shell::quote(dir));
+    }
+    command
+}
+
 /// The registry build that *is* the harness's CLI (same npm package), so it can
 /// sign in without the CLI installed. Adapters (claude-acp…) don't count.
 fn registry_cli(h: &Harness) -> Option<Value> {

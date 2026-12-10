@@ -251,11 +251,13 @@ pub fn asks_nothing(mode: Option<&str>) -> bool {
     mode.and_then(rank) == Some(FREE_RANK)
 }
 
-/// The agent's Auto mode: Claude's `auto`, or one named "Auto review" (Codex's `agent`). Only these: another agent's
-/// `auto` may approve everything without asking (Goose's).
+/// The agent's Auto mode: Claude's `auto`, Antigravity's `auto` (or legacy `auto_edit`), or one named "Auto review"
+/// (Codex's `agent`). Only these: another agent's `auto` may approve everything without asking (Goose's).
 fn auto_mode<'a>(backend: &str, list: &'a [Mode]) -> Option<&'a Mode> {
+    let antigravity = crate::backends::agent_id(backend) == "antigravity";
     list.iter()
-        .find(|m| backend == "claude" && m.id == AUTO)
+        .find(|m| (backend == "claude" || antigravity) && m.id == AUTO)
+        .or_else(|| antigravity.then(|| list.iter().find(|m| m.id == "auto_edit")).flatten())
         .or_else(|| list.iter().find(|m| m.name.eq_ignore_ascii_case("auto review")))
 }
 
@@ -456,6 +458,49 @@ mod tests {
         // A mode that can't be ranked (OpenCode's `build`) isn't taken for a freer one.
         let opencode = json!({"modes": {"currentModeId": "build", "availableModes": [{"id": "build", "name": "build"}, {"id": "plan", "name": "plan"}]}});
         assert_eq!(to(&Modes::from_session(&opencode, "opencode").unwrap(), Some(AUTO)), None);
+    }
+
+    #[test]
+    fn antigravity_maps_auto_for_current_and_legacy_servers() {
+        // Antigravity 1.5.21 (`agy acp`): advertises `auto` alongside `accept-edits`, `default`, `plan`.
+        let modern_session = json!({"modes": {"currentModeId": "default", "availableModes": [
+            {"id": "default", "name": "Default"},
+            {"id": "accept-edits", "name": "Accept Edits"},
+            {"id": "auto", "name": "Auto", "description": "Let Antigravity decide"},
+            {"id": "plan", "name": "Plan"},
+        ]}});
+        for backend in ["antigravity", "antigravity-acp"] {
+            let modern = Modes::from_session(&modern_session, backend).unwrap();
+            let catalog = modern.catalog();
+            let ids: Vec<&str> = catalog.as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+            assert_eq!(ids, ["auto", "default", "accept-edits", "plan"], "{backend} modern catalog");
+            assert_eq!(switch(Some(&modern), Some(AUTO)), Switch::To(&modern.list[2]));
+            assert_eq!(modern.under(Some(AUTO), Ceiling::Auto).map(|m| m.id.as_str()), Some("auto"));
+            assert_eq!(modern.under(Some(AUTO), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
+            assert_eq!(modern.under(Some(AUTO), Ceiling::ReadOnly).map(|m| m.id.as_str()), Some("plan"));
+            assert_eq!(switch(Some(&modern), Some("plan")), Switch::To(&modern.list[3]));
+        }
+
+        // Legacy Antigravity 1.5.2 (registry `antigravity-acp`): no `auto`, falls back to `auto_edit` (never `yolo`).
+        let legacy_session = |current: &str| {
+            json!({"modes": {"currentModeId": current, "availableModes": [
+                {"id": "default", "name": "Default"},
+                {"id": "auto_edit", "name": "Auto Edit"},
+                {"id": "yolo", "name": "YOLO"},
+            ]}})
+        };
+        let legacy = Modes::from_session(&legacy_session("default"), "antigravity").unwrap();
+        let catalog = legacy.catalog();
+        let ids: Vec<&str> = catalog.as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+        assert_eq!(ids, ["auto", "default", "yolo"], "legacy auto_edit is exposed first as Codync auto");
+        assert_eq!(catalog[0]["name"], "Auto Edit");
+        assert_eq!(switch(Some(&legacy), Some(AUTO)), Switch::To(&legacy.list[1]));
+        assert_eq!(legacy.under(Some(AUTO), Ceiling::Auto).map(|m| m.id.as_str()), Some("auto_edit"));
+        assert_eq!(legacy.under(Some("yolo"), Ceiling::Auto).map(|m| m.id.as_str()), Some("auto_edit"));
+        assert_eq!(legacy.under(Some(AUTO), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
+        assert_eq!(switch(Some(&legacy), Some("yolo")), Switch::To(&legacy.list[2]), "explicit choice stays");
+        let legacy_yolo = Modes::from_session(&legacy_session("yolo"), "antigravity").unwrap();
+        assert_eq!(switch(Some(&legacy_yolo), Some(AUTO)), Switch::To(&legacy_yolo.list[1]), "never stays in YOLO");
     }
 
     #[test]

@@ -179,3 +179,54 @@ fn an_outdated_doubao_is_told_to_update() {
     assert!(why.contains("@bytedance/doubao-cli@latest"), "{why}");
     assert_eq!(exit_reason("kilo", "未知命令或选项").as_deref(), Some("未知命令或选项"));
 }
+
+#[test]
+fn antigravity_prefers_local_agy_and_falls_back_to_registry() {
+    let dir = TempDir::new();
+    let _path = TestSearchPath::set(dir.0.clone());
+    registry::set_cache(Some(json!({"agents": [{"id": "antigravity-acp"}]})));
+
+    let without_cli = launch_candidates("antigravity").expect("registry fallback when agy is absent");
+    assert!(
+        matches!(&without_cli[..], [registry::Candidate::Build(a)] if a["id"] == "antigravity-acp"),
+        "without local agy, fall back to the registry build"
+    );
+
+    write_cli(&dir.0, "agy");
+    let with_cli = launch_candidates("antigravity").expect("local agy and registry fallback");
+    registry::set_cache(None);
+    assert!(
+        matches!(
+            &with_cli[..],
+            [registry::Candidate::Ready(cmd), registry::Candidate::Build(a)]
+                if cmd.program.contains("agy")
+                    && cmd.args == "acp --app-data-dir=antigravity-acp"
+                    && a["id"] == "antigravity-acp"
+        ),
+        "installed agy comes first with its ACP app-data-dir, keeping the registry fallback"
+    );
+}
+
+#[test]
+fn local_antigravity_forwards_gemini_home_via_gemini_dir() {
+    let local =
+        registry::Cmd { program: "'/usr/local/bin/agy'".into(), args: "acp --app-data-dir=antigravity-acp".into() };
+    let slot = "/tmp/codync slots/account 1";
+    let env = vec![("GEMINI_HOME".into(), slot.into())];
+    assert_eq!(
+        acp_command("antigravity", &local, &env),
+        format!("'/usr/local/bin/agy' acp --app-data-dir=antigravity-acp --gemini-dir {}", shell::quote(slot)),
+        "local agy acp gets the account slot via --gemini-dir"
+    );
+    assert_eq!(
+        acp_command("antigravity", &local, &[]),
+        "'/usr/local/bin/agy' acp --app-data-dir=antigravity-acp",
+        "no --gemini-dir when GEMINI_HOME is unset"
+    );
+    let registry_build = registry::Cmd { program: "'/data/agents/antigravity-acp/server'".into(), args: String::new() };
+    assert_eq!(
+        acp_command("antigravity", &registry_build, &env),
+        "'/data/agents/antigravity-acp/server'",
+        "registry builds keep reading GEMINI_HOME from env"
+    );
+}

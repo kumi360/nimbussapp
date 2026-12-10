@@ -83,7 +83,8 @@ async fn job(
     let candidates = crate::agent::bot::launch_commands(cfg)?;
     let workspace = cwd.as_str();
     let mut conn = crate::agent::bot::start_first(hub, candidates, &env, |candidate, mut env, _| async move {
-        let mut command = [candidate.resolve(|_| {}).await?.acp()];
+        let cmd = candidate.resolve(|_| {}).await?;
+        let mut command = [codync_agent::backends::acp_command(&cfg.backend, &cmd, &env)];
         crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
         crate::agent::bot::start_agent(
             &cfg.backend,

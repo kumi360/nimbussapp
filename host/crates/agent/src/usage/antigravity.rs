@@ -11,7 +11,7 @@ const BODY: &str =
 
 /// The running app answers without a download, until the ACP server has been installed here.
 pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
-    let server_here = crate::setup::get().data_dir.join("agents/antigravity-acp").is_dir();
+    let server_here = local_server_present(&crate::setup::get().data_dir);
     if !server_here && let Some(windows) = from_language_server().await {
         return Some(windows);
     }
@@ -21,6 +21,11 @@ pub async fn collect(app: &dyn App) -> Option<Vec<Window>> {
         return Some(windows);
     }
     if server_here { from_language_server().await } else { None }
+}
+
+/// Whether Antigravity's ACP server is already on this computer (local `agy` CLI or downloaded registry build).
+fn local_server_present(data_dir: &std::path::Path) -> bool {
+    crate::backends::installed("antigravity") || data_dir.join("agents/antigravity-acp").is_dir()
 }
 
 /// Windows has no command `BROWSER` could name to keep the signed-out adapter from opening a
@@ -419,5 +424,36 @@ mod tests {
                     codync-host 123 user 11u IPv6 TCP [::1]:19223 (LISTEN)\n\
                     codync-host 123 user 12u IPv4 TCP *:43122 (LISTEN)\n";
         assert_eq!(ports_in(text), vec![19223, 43122]);
+    }
+
+    #[test]
+    fn local_agy_or_downloaded_server_counts_as_installed() {
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let root = Cleanup(std::env::temp_dir().join(format!("codync-agy-usage-{}", uuid::Uuid::new_v4())));
+        let bin_dir = root.0.join("bin");
+        let data_dir = root.0.join("data");
+        std::fs::create_dir_all(&bin_dir).expect("bin dir");
+        std::fs::create_dir_all(&data_dir).expect("data dir");
+        let _path = crate::backends::TestSearchPath::set(bin_dir.clone());
+        assert!(!local_server_present(&data_dir), "neither local agy nor registry server");
+
+        let cli = bin_dir.join(if cfg!(windows) { "agy.cmd" } else { "agy" });
+        std::fs::write(&cli, "#!/bin/sh\n").expect("write agy");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("chmod agy");
+        }
+        assert!(local_server_present(&data_dir), "local agy alone counts even without data_dir/agents/antigravity-acp");
+
+        std::fs::remove_file(&cli).expect("remove agy");
+        assert!(!local_server_present(&data_dir));
+        std::fs::create_dir_all(data_dir.join("agents/antigravity-acp")).expect("registry dir");
+        assert!(local_server_present(&data_dir), "legacy registry install still counts");
     }
 }

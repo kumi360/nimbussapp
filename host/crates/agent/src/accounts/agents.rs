@@ -111,7 +111,8 @@ const AGENTS: [Agent; 7] = [
         names: None,
     },
     // Its ACP server keeps its own sign-in under `antigravity-acp` in the home, in the Keychain where there is
-    // one: the second variable keeps it in the slot.
+    // one: the second variable keeps it in the slot. Local `agy acp` ignores `GEMINI_HOME` and receives this path
+    // via `--gemini-dir` in `backends::acp_command`, while registry builds read `GEMINI_HOME` directly.
     Agent {
         id: "antigravity",
         folders: &[("GEMINI_HOME", "")],
