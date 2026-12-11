@@ -395,8 +395,8 @@ queue, past the turn's end.
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|
 | Agent mode | the bot's | the bot's when it is no freer than the agent's Auto mode, otherwise that | the bot's when it is no freer than Manual, otherwise the agent's asking mode (read-only on an agent with none, such as Codex) |
-| Permission requests that reach Codync | a card, unless the bot's mode is `approveAll` | always a card | always a card |
-| Requests after the turn (a background subagent), until the next thing in the bot's queue | approved under `approveAll`, else declined | declined | declined |
+| Permission requests that reach Codync | a card, unless the bot's mode asks nothing (Bypass permissions, Full access, YOLO, `approveAll`) | always a card | always a card |
+| Requests after the turn (a background subagent), until the next thing in the bot's queue | approved in a mode that asks nothing, else declined | declined | declined |
 
 - The mode comes from the agent's own list by how freely each lets it act (`agent::modes::Modes::under`, the ranks
   agent fallbacks use), never freer than the bot works without the ceiling: a bot set to Auto on an agent without

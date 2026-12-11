@@ -354,7 +354,7 @@ Auto review / Full access), read from its `mode` config option or the older `mod
 - **Ranking**: a mode's id or name places it from read-only and plan (0), ask, manual, default and dontAsk (1),
   auto-edit and acceptEdits (2), Auto (3) to bypass, full access, YOLO and `approveAll` (4). Words it doesn't know
   rank as the most permissive, so they never stand in for another. `asks_nothing(mode)` is rank 4: the host lets
-  Codync's own actions run without a card only then. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
+  Codync's own actions and escalated agent permission requests (in-turn and background) go ahead without a card only then, and never under a ceiling. Two things use it: `stand_in` picks the mode a [fallback](agent-fallback.md) step runs in when it lacks
   the bot's (the freest that is no freer), and `under(wanted, Ceiling)` the mode a turn runs in under a
   [network ceiling](codync-network.md#ceilings-auto-and-ask) (`Ask` or `Auto`) or a plan thread (`ReadOnly`: only a
   read-only or plan mode, `read_only(mode)`), never freer than the bot is set.
