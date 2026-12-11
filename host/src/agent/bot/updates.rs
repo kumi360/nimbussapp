@@ -199,14 +199,12 @@ impl Actor {
             return;
         }
         let tool = &permission.tool;
+        let stored = self.tools.get(&tool.id).and_then(|eid| self.hub.store.entry(eid));
         let title = tool
             .title
             .clone()
             .filter(|t| !t.is_empty())
-            .or_else(|| {
-                let eid = self.tools.get(&tool.id)?;
-                self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
-            })
+            .or_else(|| stored.as_ref()?.data["title"].as_str().map(str::to_owned))
             .unwrap_or_else(|| "Use a tool".into());
         let mut detail = json!({"output": "", "diffs": []});
         merge_tool_content(&mut detail, tool.content.as_deref());
@@ -225,7 +223,8 @@ impl Actor {
         });
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
-        self.label_tool(&mut data, tool.input.as_ref(), report);
+        let input = permission_input(tool.input.as_ref(), stored.as_ref().map(|e| &e.data["input"]));
+        self.label_tool(&mut data, input, report);
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         self.show_card(&shown, data, Answer::Agent(request));
     }
@@ -532,6 +531,13 @@ const AGENT_TEXT_KEPT: usize = 1024;
 
 const LATER: &str = "(a result of earlier background work: send it again once this turn ends)";
 
+/// Picks the tool arguments for a permission card: the request's own when non-empty, else the stored tool entry's
+/// `input` recorded when the call started.
+fn permission_input<'a>(own: Option<&'a Value>, stored: Option<&'a Value>) -> Option<&'a Value> {
+    let has_content = |v: &&Value| !v.is_null() && !v.as_object().is_some_and(serde_json::Map::is_empty);
+    own.filter(has_content).or_else(|| stored.filter(has_content))
+}
+
 /// The card of a Codync action that asks first (`Cmd::Approve`). Its options have no names, so every client labels
 /// them with its standard words for their kinds, in the app's language (an agent's card keeps the agent's words).
 fn approval_card(title: &str, detail: &str) -> Value {
@@ -545,7 +551,8 @@ fn approval_card(title: &str, detail: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::approval_card;
+    use super::{approval_card, permission_input};
+    use serde_json::{Value, json};
 
     #[test]
     fn codyncs_own_approval_options_have_no_names_so_clients_label_them_in_their_language() {
@@ -553,5 +560,17 @@ mod tests {
         let options: Vec<_> =
             card["options"].as_array().expect("two options").iter().map(|o| (&o["name"], &o["kind"])).collect();
         assert_eq!(options, [(&"".into(), &"allow_once".into()), (&"".into(), &"reject_once".into())]);
+    }
+
+    #[test]
+    fn permission_input_falls_back_to_stored_entry_input_when_missing_or_empty() {
+        let stored = json!({"title": "Count two apples"});
+        let own = json!({"title": "Override"});
+        let empty = json!({});
+        assert_eq!(permission_input(None, Some(&stored)), Some(&stored));
+        assert_eq!(permission_input(Some(&Value::Null), Some(&stored)), Some(&stored));
+        assert_eq!(permission_input(Some(&empty), Some(&stored)), Some(&stored));
+        assert_eq!(permission_input(Some(&own), Some(&stored)), Some(&own));
+        assert_eq!(permission_input(None, Some(&Value::Null)), None);
     }
 }

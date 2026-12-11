@@ -96,15 +96,16 @@ fn named<'a>((server, tool): (&'a str, &'a str)) -> Option<(&'a str, &'a str)> {
     (word(server) && word(tool)).then_some((server, tool))
 }
 
-/// Antigravity joins `<server>_<tool>` with a single underscore; match only Codync's built-in servers
-/// supplied to this session (or their renamed names) so normal `snake_case` tools like `read_file` or
-/// `run_command` and unsupplied custom connectors like `computer` never match.
+/// Antigravity joins `<server>_<tool>` with a single underscore (prefixed with `Run mcp_` or `mcp_` on 1.5.21+);
+/// match only Codync's built-in servers supplied to this session (or their renamed names) so normal `snake_case`
+/// tools like `read_file` or `run_command` and unsupplied custom connectors like `computer` never match.
 fn parse_builtin_underscored<'a>(
     title: &'a str,
     renamed: &Renamed,
     builtins: &BTreeSet<String>,
 ) -> Option<(&'a str, &'a str)> {
     let t = title.trim();
+    let t = t.strip_prefix("Run mcp_").or_else(|| t.strip_prefix("mcp_")).unwrap_or(t);
     // Check renamed built-ins first so `codync_chat_add_task` doesn't split on the `codync` server.
     for (asked, known) in renamed {
         if !builtins.contains(asked) || server_icon(asked).is_none() {
@@ -555,6 +556,81 @@ mod tests {
             label("codync_memory_edit_memory", Bare::Underscored, &json!({}), &renamed_mem, &builtins, &Known)
                 .expect("renamed memory built-in");
         assert_eq!((renamed_edit.server.as_str(), renamed_edit.title.as_str(), why), ("memory", "Update memory", None));
+
+        // Live Antigravity 1.5.21 prefixes MCP tool titles with `Run mcp_` (or `mcp_`).
+        for title in ["Run mcp_chat_add_task", "mcp_chat_add_task"] {
+            for input in [json!({"title": "Count two apples"}), json!({"arguments": {"title": "Count two apples"}})] {
+                let (task, why) =
+                    label(title, Bare::Underscored, &input, &Renamed::new(), &builtins, &Known).expect(title);
+                assert_eq!(
+                    (task.server.as_str(), task.name.as_str(), task.title.as_str(), task.icon, why),
+                    ("chat", "add_task", "Add task: Count two apples", ToolIcon::Task, None),
+                    "{title} with {input}"
+                );
+            }
+            assert!(
+                label(
+                    title,
+                    Bare::Underscored,
+                    &json!({"title": "Count two apples"}),
+                    &Renamed::new(),
+                    &BTreeSet::new(),
+                    &Known
+                )
+                .is_none(),
+                "{title} stays None when chat is not supplied"
+            );
+            for bare in [Bare::None, Bare::Dotted] {
+                assert!(
+                    label(title, bare, &json!({"title": "Count two apples"}), &Renamed::new(), &builtins, &Known)
+                        .is_none(),
+                    "{title} ignored for non-Antigravity {bare:?}"
+                );
+            }
+        }
+        let (run_send, _) =
+            label("Run mcp_chat_send_message", Bare::Underscored, &json!({}), &Renamed::new(), &builtins, &Known)
+                .expect("Run mcp_chat_send_message");
+        assert_eq!(
+            (run_send.server.as_str(), run_send.name.as_str(), run_send.title.as_str(), run_send.icon),
+            ("chat", "send_message", "Send message", ToolIcon::Message)
+        );
+        let (run_renamed, why) = label(
+            "Run mcp_codync_chat_add_task",
+            Bare::Underscored,
+            &json!({"title": "Count two apples"}),
+            &renamed,
+            &builtins,
+            &Known,
+        )
+        .expect("Run mcp_codync_chat_add_task");
+        assert_eq!(
+            (run_renamed.server.as_str(), run_renamed.name.as_str(), run_renamed.title.as_str(), why),
+            ("chat", "add_task", "Add task: Count two apples", None)
+        );
+        // Unknown tool or bare `Run ` without `mcp_` must never match.
+        assert!(
+            label("Run mcp_memory_unknown_tool", Bare::Underscored, &json!({}), &Renamed::new(), &builtins, &Known)
+                .is_none()
+        );
+        assert!(
+            label(
+                "Run chat_add_task",
+                Bare::Underscored,
+                &json!({"title": "Count two apples"}),
+                &Renamed::new(),
+                &builtins,
+                &Known,
+            )
+            .is_none(),
+            "bare `Run ` without `mcp_` must not match"
+        );
+        let chat_only = BTreeSet::from(["chat".to_owned()]);
+        assert!(
+            label("Run mcp_computer_list_apps", Bare::Underscored, &json!({}), &Renamed::new(), &chat_only, &Known)
+                .is_none(),
+            "unsupplied computer stays None even with Run mcp_ prefix"
+        );
     }
 
     #[test]

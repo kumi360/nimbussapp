@@ -336,14 +336,32 @@ mod tests {
             data
         };
 
-        // Confirmed Codync built-ins on Antigravity get bookkeeping & human labels.
-        let send = mark(json!({"title": "chat_send_message"}), Bare::Underscored, &builtins);
-        assert_eq!((send["bookkeeping"].as_bool(), activity(&send)), (Some(true), "Typing…"));
+        // Confirmed Codync built-ins on Antigravity (bare or `Run mcp_` prefixed on 1.5.21+) get bookkeeping & labels.
+        for title in ["chat_send_message", "Run mcp_chat_send_message"] {
+            let send = mark(json!({"title": title}), Bare::Underscored, &builtins);
+            assert_eq!((send["bookkeeping"].as_bool(), activity(&send)), (Some(true), "Typing…"), "{title}");
+        }
         let edit = mark(json!({"title": "memory_edit_memory"}), Bare::Underscored, &builtins);
         assert_eq!((edit["bookkeeping"].as_bool(), activity(&edit)), (Some(true), "Thinking…"));
 
-        // Unknown underscored or dotted memory_* calls must NEVER be hidden as Codync memory bookkeeping.
-        for title in ["memory_unknown_tool", "memory_tools.lookup"] {
+        let mut add_task = json!({"title": "Run mcp_chat_add_task"});
+        merge_label(
+            &mut add_task,
+            Some(&json!({"title": "Count two apples"})),
+            Bare::Underscored,
+            &Renamed::new(),
+            &builtins,
+            &NoNames,
+        );
+        mark_bookkeeping(&cfg, &mut add_task);
+        assert_eq!(
+            (add_task["bookkeeping"].as_bool(), activity(&add_task)),
+            (Some(false), "Add task: Count two apples")
+        );
+
+        // Unknown underscored, dotted, or bare-`Run ` calls must NEVER be hidden as Codync bookkeeping.
+        for title in ["memory_unknown_tool", "Run mcp_memory_unknown_tool", "memory_tools.lookup", "Run chat_add_task"]
+        {
             let entry = mark(json!({"title": title}), Bare::Underscored, &builtins);
             assert!(entry.get("tool").is_none(), "{title} stays unlabeled");
             assert_eq!(entry["bookkeeping"], false, "{title} stays visible");
@@ -366,12 +384,15 @@ mod tests {
         // When `computer` or `memory` is NOT supplied by the session, custom connectors sharing those names
         // stay visible as external calls (never Nimbus built-in labels or bookkeeping).
         let chat_only = BTreeSet::from(["chat".to_owned()]);
-        let agy_computer = mark(json!({"title": "computer_list_apps"}), Bare::Underscored, &chat_only);
-        assert!(agy_computer.get("tool").is_none());
-        assert_eq!(
-            (agy_computer["bookkeeping"].as_bool(), activity(&agy_computer)),
-            (Some(false), "computer_list_apps")
-        );
+        for title in ["computer_list_apps", "Run mcp_computer_list_apps"] {
+            let agy_computer = mark(json!({"title": title}), Bare::Underscored, &chat_only);
+            assert!(agy_computer.get("tool").is_none(), "{title}");
+            assert_eq!(
+                (agy_computer["bookkeeping"].as_bool(), activity(&agy_computer)),
+                (Some(false), title),
+                "{title} stays visible and isn't labeled as Look at the screen"
+            );
+        }
         for (title, bare) in [("mcp__computer__list_apps", Bare::None), ("computer.list_apps", Bare::Dotted)] {
             let entry = mark(json!({"title": title}), bare, &chat_only);
             assert_eq!((entry["tool"]["icon"].as_str(), activity(&entry)), (Some("mcp"), "Computer · List apps"));
