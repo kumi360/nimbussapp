@@ -347,8 +347,9 @@ Auto review / Full access), read from its `mode` config option or the older `mod
   `Missing`. A missing mode means the turn doesn't start (`FailureKind::ModeMissing`), rather than run in one the
   user didn't pick. A bot that wants Auto on an agent without one keeps the agent's own.
 - **`ASK` and `APPROVE`** (`"ask"`, `"approveAll"`; not `approve`, which is Goose's mode that asks before every tool)
-  are Codync's two choices, listed for an agent that lists no modes: what is done with what it asks (a card, or approve
-  it). On any agent `switch` keeps the mode its session opened in for them (`Stay`, or back to it), as for no mode, so
+  are Codync's two choices, listed for an agent that lists no modes, and the host also appends `APPROVE`
+  (`agent/auth/models.rs`, `agent/auth/model_cache.rs`) whenever an agent's advertised modes lack an `asks_nothing`
+  mode: what is done with what it asks (a card, or approve it). On any agent `switch` keeps the mode its session opened in for them (`Stay`, or back to it), as for no mode, so
   they carry over to every agent (`carries_over`, with `AUTO`): a bot moved to Claude in `approveAll` works in its
   default mode with every request approved, never in a stand-in. An agent with a mode by that id (Kimi's `ask`) runs it.
 - **Ranking**: a mode's id or name places it from read-only and plan (0), ask, manual, default and dontAsk (1),
