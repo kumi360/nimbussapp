@@ -1,7 +1,7 @@
 //! The model lists this computer read, kept per agent and login profile (`kv` `models.<backend>/<profile>`): reading
 //! one starts the agent and switches it to each model (seconds), so a model panel opens on the kept one at once.
 
-use super::models::models;
+use super::models::{ensure_approve_all, models};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
@@ -169,7 +169,8 @@ impl Kept {
     fn read(store: &Store, backend: &str, login_profile: Option<&str>) -> Option<Self> {
         let row: Value = serde_json::from_str(&store.kv_get(&key(backend, login_profile))?).ok()?;
         let at = row["at"].as_i64()?;
-        let list = row.get("list").filter(|l| l["models"].is_array())?.clone();
+        let mut list = row.get("list").filter(|l| l["models"].is_array())?.clone();
+        ensure_approve_all(&mut list);
         Some(Self { at, list })
     }
 
@@ -283,5 +284,41 @@ mod tests {
         forget(&hub.store, "claude", "");
         assert!(Kept::read(&hub.store, "claude", None).is_none(), "a removed login's list goes");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kept_list_appends_approve_all_when_cached_modes_lack_one() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let cached = json!({
+            "models": [{"id": "gemini-4"}],
+            "modes": [
+                {"id": "auto", "name": "Auto"},
+                {"id": "default", "name": "Default"},
+                {"id": "accept-edits", "name": "Accept Edits"},
+                {"id": "plan", "name": "Plan"},
+            ],
+        });
+        Kept { at: now_ms(), list: cached }.save(&store, "antigravity", None);
+        let read = Kept::read(&store, "antigravity", None).expect("cached antigravity");
+        let ids: Vec<&str> = read.list["modes"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+        assert_eq!(ids, ["auto", "default", "accept-edits", "plan", "approveAll"]);
+
+        // Saving the normalized list and reading it back is idempotent (no duplicate approveAll).
+        Kept { at: now_ms(), list: read.list }.save(&store, "antigravity", None);
+        let reread = Kept::read(&store, "antigravity", None).expect("reread antigravity");
+        let ids: Vec<&str> = reread.list["modes"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+        assert_eq!(ids, ["auto", "default", "accept-edits", "plan", "approveAll"]);
+
+        let codex = json!({
+            "models": [{"id": "gpt-5"}],
+            "modes": [
+                {"id": "auto", "name": "Auto review"},
+                {"id": "agent-full-access", "name": "Full access"},
+            ],
+        });
+        Kept { at: now_ms(), list: codex }.save(&store, "codex", None);
+        let read = Kept::read(&store, "codex", None).expect("cached codex");
+        let ids: Vec<&str> = read.list["modes"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+        assert_eq!(ids, ["auto", "agent-full-access"]);
     }
 }

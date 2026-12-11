@@ -72,11 +72,30 @@ pub async fn models(store: &Store, backend: &str, login_profile: Option<&str>) -
     Ok(catalog)
 }
 
-/// An agent that lists no modes is offered Codync's two instead, in the same place: Ask (what it asks about waits
-/// for the user) and Approve automatically (`codync_agent::modes::{ASK, APPROVE}`).
+/// Offers Codync's own approval choices where the agent's modes don't cover them:
+/// - An agent that lists no modes gets Codync's two: Ask me and Approve automatically
+///   (`codync_agent::modes::{ASK, APPROVE}`).
+/// - An agent that lists modes without one that asks nothing (`codync_agent::modes::asks_nothing`, such as
+///   Antigravity's `agy acp`) gets Approve automatically appended so bots can still run without permission cards.
 fn offer_own_modes(catalog: &mut Value) {
     if catalog["modes"].as_array().is_none_or(Vec::is_empty) {
         catalog["modes"] = own_modes();
+        return;
+    }
+    ensure_approve_all(catalog);
+}
+
+/// Appends Codync's Approve automatically mode when `catalog["modes"]` is a non-empty list that lacks any mode
+/// asking nothing (`codync_agent::modes::asks_nothing`). Also applied when reading a cached list from before this
+/// rule existed so upgraded hosts offer it immediately without waiting for a fresh probe.
+pub(super) fn ensure_approve_all(catalog: &mut Value) {
+    let Some(modes) = catalog.get_mut("modes").and_then(Value::as_array_mut) else { return };
+    if modes.is_empty() {
+        return;
+    }
+    let has_free = modes.iter().any(|m| codync_agent::modes::asks_nothing(m["id"].as_str()));
+    if !has_free {
+        modes.push(approve_all_mode());
     }
 }
 
@@ -90,9 +109,16 @@ fn own_modes() -> Value {
     json!([
         {"id": codync_agent::modes::ASK, "name": "Ask me",
          "description": "You'll get an approval card and a notification whenever the agent asks."},
-        {"id": codync_agent::modes::APPROVE, "name": "Approve automatically",
-         "description": "Tool requests are approved automatically. Your agent's own settings (like Claude Code's permission rules) still apply."},
+        approve_all_mode(),
     ])
+}
+
+fn approve_all_mode() -> Value {
+    json!({
+        "id": codync_agent::modes::APPROVE,
+        "name": "Approve automatically",
+        "description": "Tool requests are approved automatically. Your agent's own settings (like Claude Code's permission rules) still apply.",
+    })
 }
 
 #[cfg(test)]
@@ -101,7 +127,7 @@ mod tests {
     use crate::hub::Hub;
 
     #[test]
-    fn an_agent_without_modes_is_offered_codyncs_own() {
+    fn an_agent_without_modes_or_without_full_auto_approve_is_offered_codyncs_own() {
         let ids = |modes: Value| {
             let mut catalog = json!({"models": [], "modes": modes});
             offer_own_modes(&mut catalog);
@@ -113,7 +139,37 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ids(json!([])), ["ask", "approveAll"]);
-        assert_eq!(ids(json!([{"id": "plan", "name": "Plan"}])), ["plan"], "its own modes stay its only ones");
+        assert_eq!(
+            ids(json!([
+                {"id": "auto", "name": "Auto"},
+                {"id": "default", "name": "Default"},
+                {"id": "accept-edits", "name": "Accept Edits"},
+                {"id": "plan", "name": "Plan"},
+            ])),
+            ["auto", "default", "accept-edits", "plan", "approveAll"],
+            "Antigravity 1.5.29 has no rank-4 mode, so Approve automatically is appended"
+        );
+        assert_eq!(
+            ids(json!([{"id": "plan", "name": "Plan"}])),
+            ["plan", "approveAll"],
+            "a list without an asks_nothing mode gets Approve automatically"
+        );
+        assert_eq!(
+            ids(json!([{"id": "default", "name": "Default"}, {"id": "custom-unrestricted", "name": "Full access"}])),
+            ["default", "custom-unrestricted", "approveAll"],
+            "asks_nothing checks mode id at runtime, so an unranked id still gets Approve automatically"
+        );
+        for free in [
+            json!([{"id": "auto", "name": "Auto"}, {"id": "bypassPermissions", "name": "Bypass permissions"}]),
+            json!([{"id": "auto", "name": "Auto review"}, {"id": "agent-full-access", "name": "Full access"}]),
+            json!([{"id": "default", "name": "Default"}, {"id": "yolo", "name": "YOLO"}]),
+            json!([{"id": "default", "name": "Default"}, {"id": "fullAccess", "name": "Full access"}]),
+            json!([{"id": "ask", "name": "Ask me"}, {"id": "approveAll", "name": "Approve automatically"}]),
+        ] {
+            let expected: Vec<String> =
+                free.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_owned()).collect();
+            assert_eq!(ids(free), expected, "an agent with an asks_nothing mode gets no duplicate approveAll");
+        }
     }
 
     #[tokio::test]
