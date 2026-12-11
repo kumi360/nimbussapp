@@ -73,10 +73,10 @@ impl Ceilings {
         Ok(())
     }
 
-    /// How what `bot` asks of Codync (a dev server, a team change, its agent's request outside a turn) is approved:
-    /// without a card only in a mode that asks nothing (Bypass permissions, Full access, YOLO, Approve automatically:
-    /// `codync_agent::modes::asks_nothing`), and never while a ceiling holds its work. Auto and the auto-edit modes
-    /// still ask: they leave risky actions to the user.
+    /// How what `bot` asks of Codync (a dev server, a team change, or its agent's permission request in or outside a
+    /// turn) is approved: without a card only in a mode that asks nothing (Bypass permissions, Full access, YOLO,
+    /// Approve automatically: `codync_agent::modes::asks_nothing`), and never while a ceiling holds its work. Auto and
+    /// the auto-edit modes still ask: they leave risky actions to the user.
     pub fn own_action(&self, bot: &BotConfig) -> Approved {
         match (codync_agent::modes::asks_nothing(bot.mode.as_deref()), self.holds(&bot.id)) {
             (true, false) => Approved::Mode,
@@ -90,17 +90,24 @@ impl Ceilings {
         self.own_action(bot) == Approved::Mode
     }
 
-    /// Whether a request the agent itself asks in a turn is approved without a card: only on an agent without modes
-    /// set to Approve automatically ([`codync_agent::modes::APPROVE`]), and never under a ceiling. In any of its own
-    /// modes, what the agent asks comes to the user: that mode decided it should.
+    /// Whether a request the agent itself asks in a turn is approved without a card: in any mode that asks nothing
+    /// (Bypass permissions, Full access, YOLO, Approve automatically: `codync_agent::modes::asks_nothing`), and never
+    /// under a ceiling. This covers agents without modes (`approveAll`) as well as agents running in a stricter
+    /// stand-in mode that still escalates tool calls.
     pub fn approves_agent_requests(&self, bot: &BotConfig) -> bool {
-        bot.mode.as_deref() == Some(codync_agent::modes::APPROVE) && !self.holds(&bot.id)
+        self.approves_by_itself(bot)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn bot(id: &str, mode: Option<&str>) -> BotConfig {
+        serde_json::from_value(json!({"id": id, "name": id, "backend": "antigravity", "mode": mode}))
+            .expect("valid bot config")
+    }
 
     /// Every tool a bot under a ceiling may call is one a host server offers, so a rename can't leave the list
     /// holding a name nothing answers to while the renamed tool is refused.
@@ -136,5 +143,51 @@ mod tests {
         ceilings.set("a", Access::Allow);
         assert!(!ceilings.holds("a"));
         assert!(ceilings.check_tool("a", "save_routine").is_ok());
+    }
+
+    #[test]
+    fn agent_requests_auto_approve_only_for_asks_nothing_modes_without_a_ceiling() {
+        let ceilings = Ceilings::default();
+        let free_modes = ["yolo", "bypassPermissions", "agent-full-access", "fullAccess", "approveAll"];
+        for mode in free_modes {
+            let b = bot("a", Some(mode));
+            assert!(ceilings.approves_agent_requests(&b), "{mode} should auto-approve without a ceiling");
+            assert_eq!(ceilings.own_action(&b), Approved::Mode, "{mode}");
+        }
+
+        let careful_modes = [
+            None,
+            Some("auto"),
+            Some("accept-edits"),
+            Some("acceptEdits"),
+            Some("default"),
+            Some("plan"),
+            Some("ask"),
+            Some("approve"),
+        ];
+        for mode in careful_modes {
+            let b = bot("a", mode);
+            assert!(!ceilings.approves_agent_requests(&b), "{mode:?} must still show a card");
+            assert_eq!(ceilings.own_action(&b), Approved::Card, "{mode:?}");
+        }
+
+        for ceiling in [Access::Ask, Access::Auto] {
+            ceilings.set("a", ceiling);
+            for mode in free_modes {
+                let held = bot("a", Some(mode));
+                let other = bot("b", Some(mode));
+                assert!(!ceilings.approves_agent_requests(&held), "{mode} must not auto-approve under {ceiling:?}");
+                assert_eq!(ceilings.own_action(&held), Approved::Ceiling, "{mode} under {ceiling:?}");
+                assert!(ceilings.approves_agent_requests(&other), "another bot isn't held by a's {ceiling:?}");
+            }
+        }
+
+        ceilings.set("a", Access::Allow);
+        for mode in free_modes {
+            assert!(
+                ceilings.approves_agent_requests(&bot("a", Some(mode))),
+                "{mode} should auto-approve once ceiling is lifted"
+            );
+        }
     }
 }
