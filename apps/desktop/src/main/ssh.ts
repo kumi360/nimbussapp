@@ -13,6 +13,7 @@ import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, run, s
 import { validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
 import { attemptStatus } from './ssh-attempt'
+import { TUNNEL_STARTUP_TIMEOUT_MS, waitForTunnelHealth } from './ssh-health'
 import type { AnalyticsEvent, SSHProblem } from '../shared/analytics'
 
 // SSH computers: profiles, host key checks and one
@@ -34,15 +35,6 @@ function freeLocalPort(): Promise<number | null> {
   })
 }
 
-async function healthOf(baseURL: string): Promise<{ computerId?: string } | null> {
-  try {
-    const res = await fetch(`${baseURL}/health`, { signal: AbortSignal.timeout(1000) })
-    return res.ok ? ((await res.json()) as { computerId?: string }) : null
-  } catch {
-    return null
-  }
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // MARK: the manager
@@ -51,6 +43,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 type Outcome = { kind: 'attached' } | { kind: 'stop'; status: SSHStatus } | { kind: 'retry'; message: SSHMessage; problem?: SSHProblem }
 interface Token {
   cancelled: boolean
+  abort: AbortController
 }
 
 const signInRefused = (p: SSHProfile) =>
@@ -139,8 +132,11 @@ class SSHComputers {
 
   connect(id: string) {
     const old = this.tasks.get(id)
-    if (old) old.cancelled = true
-    const token: Token = { cancelled: false }
+    if (old) {
+      old.cancelled = true
+      old.abort.abort()
+    }
+    const token: Token = { cancelled: false, abort: new AbortController() }
     this.tasks.set(id, token)
     void this.run(id, token)
   }
@@ -148,7 +144,10 @@ class SSHComputers {
   /** Ends the tunnel for this session (bots on it go away until the next connect). */
   disconnect(id: string) {
     const task = this.tasks.get(id)
-    if (task) task.cancelled = true
+    if (task) {
+      task.cancelled = true
+      task.abort.abort()
+    }
     this.tasks.delete(id)
     this.stopTunnel(id)
     this.setStatus(id, { kind: 'idle' })
@@ -299,19 +298,25 @@ class SSHComputers {
       const { child, tail } = tunnel
       const alive = () => child.exitCode === null && child.signalCode === null
       const baseURL = `http://127.0.0.1:${port}`
-      let health: { computerId?: string } | null = null
-      for (let i = 0; i < 60 && alive() && !token.cancelled; i++) {
-        health = await healthOf(baseURL)
-        if (health) break
-        await sleep(250)
-      }
+      const health = await waitForTunnelHealth({
+        baseURL,
+        alive,
+        cancelled: () => token.cancelled,
+        signal: token.abort.signal,
+      })
       if (token.cancelled) {
         child.kill()
         return idle
       }
       if (!health) {
-        if (alive()) child.kill()
-        else tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
+        if (alive()) {
+          console.warn(
+            `ssh: tunnel to ${profile.host} on 127.0.0.1:${port} failed health check within ${TUNNEL_STARTUP_TIMEOUT_MS}ms (attempt ${attempt + 1}/3); killing pid ${child.pid ?? 'unknown'}`,
+          )
+          child.kill()
+        } else {
+          tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
+        }
         continue
       }
       if (health.computerId !== info.computerId) {
