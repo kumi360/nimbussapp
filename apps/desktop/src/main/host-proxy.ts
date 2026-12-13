@@ -67,11 +67,11 @@ function stream(sender: WebContents, id: string, url: string, token: string) {
     if (open() && !sender.isDestroyed()) sender.send(channel, id, payload)
   }
   void (async () => {
-    // Idle timeout, not a total one: the host pings every 15 s, so silence this long means it's gone.
+    // Idle timeout, not a total one: the host pings every 15 s, so 4 missed pings (matching SSH keepalive) means it's gone.
     let idle: NodeJS.Timeout | null = null
     const arm = () => {
       if (idle) clearTimeout(idle)
-      idle = setTimeout(() => controller.abort(), 45_000)
+      idle = setTimeout(() => controller.abort(), 60_000)
     }
     try {
       if (!isLoopback(url)) throw { status: 0, message: 'Not a loopback host.' }

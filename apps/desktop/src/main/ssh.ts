@@ -8,7 +8,7 @@ import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { dataDir } from './host-controller'
 import { type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
 import { codyncKnownHosts, infoArguments, keyscanArguments, knownHostsFiles, probeArguments, resolveArguments, tunnelArguments } from './ssh-command'
-import { authRefused, consistent, hostKeys, knownHostsLines, knownHostsName, parseConfig, readInfo, usesProxy } from './ssh-parse'
+import { authRefused, consistent, hostKeyRejected, hostKeys, knownHostsLines, knownHostsName, parseConfig, readInfo, usesProxy } from './ssh-parse'
 import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, run, scanHostKeys, signInKex, sshListens } from './ssh-process'
 import { validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
@@ -253,9 +253,12 @@ class SSHComputers {
     const cantConnect = () => unreachable(sshMessage("SSH couldn't connect to {name}.", { name: profile.host }, lastLine(result.stderr)))
     if (result.status === 255) {
       if (authRefused(result.stderr)) return stop({ kind: 'failed', message: signInRefused(profile) })
+      // Only probe with ssh-keyscan when OpenSSH actually rejected the host key; transient network
+      // drops also exit 255 and must not stall reconnect behind a keyscan.
       // Windows reads only the one key the host presents, which needn't be the pinned key's type.
-      if (!usesProxy(resolved) && process.platform !== 'win32') {
+      if (hostKeyRejected(result.stderr) && !usesProxy(resolved) && process.platform !== 'win32') {
         const scan = await run(KEYSCAN, keyscanArguments(resolved))
+        if (token.cancelled) return idle
         const current = hostKeys(scan.stdout)
         // Only plain host keys can be compared: a `@cert-authority` key is never what keyscan returns.
         const pinned = await this.recordedKeys(name, false)

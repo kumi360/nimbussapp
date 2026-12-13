@@ -8,6 +8,7 @@ import {
   healthOf,
   waitForTunnelHealth,
 } from '../main/ssh-health.ts'
+import { SSH_CONNECT_TIMEOUT_SECONDS } from '../main/ssh-command.ts'
 
 async function withServer(
   handler: (req: IncomingMessage, res: ServerResponse) => void,
@@ -38,7 +39,8 @@ async function unusedPort(): Promise<number> {
 
 test('default timeouts tolerate high-latency links while keeping startup bounded', () => {
   assert.ok(HEALTH_PROBE_TIMEOUT_MS >= 5_000 && HEALTH_PROBE_TIMEOUT_MS <= 10_000)
-  assert.equal(TUNNEL_STARTUP_TIMEOUT_MS, 30_000)
+  assert.equal(TUNNEL_STARTUP_TIMEOUT_MS, 45_000)
+  assert.ok(TUNNEL_STARTUP_TIMEOUT_MS > SSH_CONNECT_TIMEOUT_SECONDS * 1_000 + HEALTH_PROBE_TIMEOUT_MS)
 })
 
 test('slow /health (>1s, simulating high-latency DERP tunnel) succeeds with default probe timeout', async () => {

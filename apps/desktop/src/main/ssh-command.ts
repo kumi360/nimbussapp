@@ -139,7 +139,13 @@ function targetOptions(p: SSHProfile) {
   return args
 }
 
-export const keyscanArguments = (r: Resolved) => ['-T', '5', '-p', String(r.port), '--', r.hostname]
+/** Tolerate high-latency Tailscale DERP paths during host-key scans, connects, and brief blips. */
+export const KEYSCAN_TIMEOUT_SECONDS = 15
+export const SSH_CONNECT_TIMEOUT_SECONDS = 20
+export const SSH_SERVER_ALIVE_INTERVAL_SECONDS = 15
+export const SSH_SERVER_ALIVE_COUNT_MAX = 4
+
+export const keyscanArguments = (r: Resolved) => ['-T', String(KEYSCAN_TIMEOUT_SECONDS), '-p', String(r.port), '--', r.hostname]
 
 /**
  * Like ssh-keyscan, but ssh itself files the key the host presents in `file` (accept-new) and stops at sign-in: no
@@ -150,7 +156,7 @@ export function presentedKeyArguments(r: Resolved, file: string) {
   const algorithms = [['HostKeyAlgorithms', r.hostKeyAlgorithms], ['KexAlgorithms', r.kexAlgorithms]]
     .flatMap(([name, value]) => value ? ['-o', `${name}=${value}`] : [])
   return [
-    '-F', 'none', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'PreferredAuthentications=none',
+    '-F', 'none', '-T', '-o', 'BatchMode=yes', '-o', `ConnectTimeout=${KEYSCAN_TIMEOUT_SECONDS}`, '-o', 'PreferredAuthentications=none',
     '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${known}`, '-o', `GlobalKnownHostsFile=${known}`,
     ...algorithms, '-p', String(r.port), '--', r.hostname,
   ]
@@ -165,7 +171,7 @@ export function resolveArguments(p: SSHProfile) {
 
 /** One fixed remote command; only the validated port number goes into it. */
 const commandArguments = (p: SSHProfile, h: string, kex: string | null, dir: string | undefined, command: string) => [
-  '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
+  '-T', '-o', 'BatchMode=yes', '-o', `ConnectTimeout=${SSH_CONNECT_TIMEOUT_SECONDS}`, '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
   ...kexOptions(kex), ...hostKeyOptions(h, dir), ...targetOptions(p),
   '--', p.host, command,
 ]
@@ -180,7 +186,8 @@ export const installArguments = (p: SSHProfile, step: InstallStep, h: string, ke
   commandArguments(p, h, kex, dir, remoteInstallCommand(step, p.remotePort))
 
 export const tunnelArguments = (p: SSHProfile, localPort: number, h: string, kex: string | null, dir?: string) => [
-  '-N', '-T', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
+  '-N', '-T', '-o', 'ExitOnForwardFailure=yes', '-o', `ConnectTimeout=${SSH_CONNECT_TIMEOUT_SECONDS}`,
+  '-o', `ServerAliveInterval=${SSH_SERVER_ALIVE_INTERVAL_SECONDS}`, '-o', `ServerAliveCountMax=${SSH_SERVER_ALIVE_COUNT_MAX}`,
   // A shared master owns the listener and lets this child exit. The app must own
   // its tunnel process to verify the listener and close the forward on disconnect.
   '-S', 'none',

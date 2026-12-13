@@ -1,5 +1,5 @@
 export const HEALTH_PROBE_TIMEOUT_MS = 8_000
-export const TUNNEL_STARTUP_TIMEOUT_MS = 30_000
+export const TUNNEL_STARTUP_TIMEOUT_MS = 45_000
 export const HEALTH_POLL_INTERVAL_MS = 250
 
 export interface TunnelHealth {

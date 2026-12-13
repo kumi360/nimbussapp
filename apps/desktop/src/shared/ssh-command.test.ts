@@ -4,9 +4,27 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { PQ_KEX, infoArguments, kexOptions, listsPqKex, pqKexAlgorithms, orphanTunnelPattern, remoteInfoCommand, resolveArguments, tunnelArguments } from '../main/ssh-command.ts'
+import {
+  KEYSCAN_TIMEOUT_SECONDS,
+  PQ_KEX,
+  SSH_CONNECT_TIMEOUT_SECONDS,
+  SSH_SERVER_ALIVE_COUNT_MAX,
+  SSH_SERVER_ALIVE_INTERVAL_SECONDS,
+  infoArguments,
+  kexOptions,
+  keyscanArguments,
+  listsPqKex,
+  orphanTunnelPattern,
+  pqKexAlgorithms,
+  presentedKeyArguments,
+  probeArguments,
+  remoteInfoCommand,
+  resolveArguments,
+  tunnelArguments,
+} from '../main/ssh-command.ts'
 import type { SSHProfile } from './ssh.ts'
-import { readInfo } from '../main/ssh-parse.ts'
+import { hostKeyRejected, readInfo } from '../main/ssh-parse.ts'
+import { RUN_TIMEOUT_MS } from '../main/ssh-process.ts'
 
 // Remap absolute installation directories into an isolated filesystem fixture. Run the
 // command inside sh -c so the machine's login scripts cannot supply an installed host.
@@ -236,3 +254,65 @@ test('a hung or unstartable ssh reads as an unreachable computer, never a missin
 test('a computer that connected before is retried, never shown as one without the host', () => {
   for (const [status, stdout] of [[127, ''], [0, ''], [1, 'boom']] as const) assert.equal(readInfo(status, stdout, true).kind, 'hostMissing')
 })
+
+test('SSH keyscan, connect, and keepalive timeouts tolerate high-latency DERP links and stay inside outer run() budget', () => {
+  const r = {
+    hostname: '100.118.1.73', port: 22, hostKeyAlias: null, proxyJump: null, proxyCommand: null,
+    hostKeyAlgorithms: null, kexAlgorithms: null,
+  }
+  assert.equal(KEYSCAN_TIMEOUT_SECONDS, 15)
+  assert.equal(SSH_CONNECT_TIMEOUT_SECONDS, 20)
+  assert.equal(SSH_SERVER_ALIVE_INTERVAL_SECONDS, 15)
+  assert.equal(SSH_SERVER_ALIVE_COUNT_MAX, 4)
+
+  assert.deepEqual(keyscanArguments(r), ['-T', '15', '-p', '22', '--', '100.118.1.73'])
+  assert.ok(presentedKeyArguments(r, '/tmp/known_hosts').includes('ConnectTimeout=15'))
+  for (const args of [
+    infoArguments(profile, '/Users/me', null),
+    probeArguments(profile, '/Users/me', null),
+    tunnelArguments(profile, 19333, '/Users/me', null),
+  ]) {
+    assert.ok(args.includes('ConnectTimeout=20'), args.join(' '))
+  }
+  const tunnel = tunnelArguments(profile, 19333, '/Users/me', null)
+  assert.ok(tunnel.includes('ServerAliveInterval=15'))
+  assert.ok(tunnel.includes('ServerAliveCountMax=4'))
+
+  // Outer process timeout must comfortably exceed ConnectTimeout (20s) + KEX/info and keyscan (-T 15).
+  assert.equal(RUN_TIMEOUT_MS, 45_000)
+  assert.ok(RUN_TIMEOUT_MS > SSH_CONNECT_TIMEOUT_SECONDS * 1_000 + 15_000)
+  assert.ok(RUN_TIMEOUT_MS > KEYSCAN_TIMEOUT_SECONDS * 1_000)
+})
+
+test('OpenSSH resolves tunnel ConnectTimeout=20 and ServerAlive 15x4', { skip: process.platform === 'win32' }, () => {
+  withConfig('no', (config, home) => {
+    const tunnelValues = resolved(config, tunnelArguments(profile, 19333, home, null))
+    assert.equal(tunnelValues.get('connecttimeout'), '20')
+    assert.equal(tunnelValues.get('serveraliveinterval'), '15')
+    assert.equal(tunnelValues.get('serveralivecountmax'), '4')
+    const infoValues = resolved(config, infoArguments(profile, home, null))
+    assert.equal(infoValues.get('connecttimeout'), '20')
+  })
+})
+
+test('hostKeyRejected matches OpenSSH host-key rejections and ignores transient network failures', () => {
+  for (const stderr of [
+    '@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n',
+    'Host key verification failed.\r\n',
+    'Offending ED25519 key in /Users/me/.ssh/known_hosts:3\nHost key verification failed.\n',
+  ]) {
+    assert.equal(hostKeyRejected(stderr), true, stderr)
+  }
+  for (const stderr of [
+    '',
+    'ssh: connect to host 100.118.1.73 port 22: Operation timed out\n',
+    'ssh: connect to host 100.118.1.73 port 22: Connection timed out\n',
+    'kex_exchange_identification: read: Connection reset by peer\n',
+    'kex_exchange_identification: Connection closed by remote host\n',
+    'ssh: connect to host 100.118.1.73 port 22: No route to host\n',
+    'Permission denied (publickey).\n',
+  ]) {
+    assert.equal(hostKeyRejected(stderr), false, stderr)
+  }
+})
+

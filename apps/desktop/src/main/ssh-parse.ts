@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto'
 /** The far side rejected our key (BatchMode never prompts, so a password or passphrase can't help). */
 export const authRefused = (stderr: string) => stderr.includes('Permission denied') || stderr.includes('Too many authentication failures')
 
+/** OpenSSH rejected the server's host key under StrictHostKeyChecking=yes (hardcoded ASCII English in OpenSSH). */
+export const hostKeyRejected = (stderr: string) =>
+  stderr.includes('REMOTE HOST IDENTIFICATION HAS CHANGED') || stderr.includes('Host key verification failed')
+
 /** What `ssh -G` resolved the destination to. */
 export interface Resolved {
   hostname: string

@@ -46,8 +46,11 @@ export const lastLine = (text: string) => text.split(/\r?\n/).filter(Boolean).po
 
 interface Result { status: number; stdout: string; stderr: string }
 
+/** Outer budget for ssh / ssh-keyscan helpers: exceeds ConnectTimeout=20s + high-latency KEX/info and keyscan -T 15s. */
+export const RUN_TIMEOUT_MS = 45_000
+
 /** Runs a tool with hidden Windows consoles while draining both output pipes; one that hangs is killed after `timeout` ms. */
-export function run(bin: string, args: string[], input?: string, timeout = 30_000): Promise<Result> {
+export function run(bin: string, args: string[], input?: string, timeout = RUN_TIMEOUT_MS): Promise<Result> {
   return new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
