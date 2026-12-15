@@ -13,8 +13,9 @@ import { shouldSyncScreenAgent } from '../shared/computer-access'
 
 const packagedMac = process.platform === 'darwin' && app.isPackaged
 const executable = join(process.resourcesPath, '..', 'Helpers', 'nimbus-screen')
-/** The device role shares the helper's socket with `device-node` in its own home, never the server profile's. */
-const helperDir = role === 'device' ? deviceDir : dataDir
+/** The device role shares the helper's socket with `device-node` in its own home, never the server profile's.
+ *  Read at spawn time: the bundler may place this module before `host-controller`'s `dataDir`. */
+const helperDir = () => (role === 'device' ? deviceDir : dataDir)
 let child: ChildProcess | null = null
 let localWanted = false
 let nodeWanted = false
@@ -30,7 +31,7 @@ function start() {
   if (legacy.status !== 113) throw new Error('Cannot confirm the old Nimbus Screen service has stopped. Computer access is paused.')
   if (!existsSync(executable)) throw new Error('Nimbus computer access is missing.')
   // A private stdin keeps the helper alive only while this app is running.
-  const next = spawn(executable, ['--data-dir', helperDir], { stdio: ['pipe', 'ignore', 'inherit'], env: { PATH: '/usr/bin:/bin' } })
+  const next = spawn(executable, ['--data-dir', helperDir()], { stdio: ['pipe', 'ignore', 'inherit'], env: { PATH: '/usr/bin:/bin' } })
   child = next
   next.on('error', (error) => console.error('Nimbus screen helper', error))
   next.once('close', (code) => {

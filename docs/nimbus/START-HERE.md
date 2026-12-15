@@ -46,6 +46,7 @@ Nimbus adopts Codync's proven engineering loop and strips only the public-OSS, C
 - **Testing Agent** (independent):
   - Record tested SHA, OS/device role (`server` vs `node`), artifact digest (for packaged tests), selected checks, exit results, retries, and short recording/step log for changed native UI.
   - Exercise both a **fresh profile** and **restart of the same profile** for persistence, using fixture agents on a distinct server (never claim client-role isolation from a local-only test helper).
+- **Rollout relaunch**: after any install, upgrade, quit or recovery of a Mac's Nimbus.app, reopen it only with `tools/nimbus-relaunch.sh --role server|device`, run from a gui-domain launchd job on that Mac. A deployment succeeds only when it exits 0, which means a usable on-screen main window plus a usable connection. A process, host health or tray alone never counts. On exit 1, roll back or hand off to an operator; never loop.
 
 | Minimum Tier | Required Proof |
 | --- | --- |
