@@ -18,7 +18,7 @@ The device role reads `deviceDir` instead and never touched `dataDir`. On the Ma
   - It launches with `open -g --env CODYNC_SHOW_INACTIVE=1` and never takes focus.
   - It passes only when three checks in a row show an on-screen main window of at least 400x300 for that exact `/Applications` bundle, plus a usable connection:
     - server role: `/health` is served from the bundle;
-    - device role: `device-node` and the `ssh -N` link run under the app.
+    - device role: `device-node` runs under the app, and the pinned server (`--server-id`) answers `/health` through the app's own management tunnel; the live computer-use link is confirmed in the server's log.
   - It makes at most 3 attempts (default 2). Between attempts it quits with SIGTERM, never SIGKILL.
   - It never quits or reopens an app it did not start, and it never runs on a schedule, so a user's quit stands.
 
