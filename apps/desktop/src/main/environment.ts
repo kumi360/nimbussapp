@@ -11,6 +11,7 @@ import {
   readSync,
   realpathSync,
   rmSync,
+  writeSync,
   type Stats,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,6 +24,25 @@ interface BuildConfig {
   environment: 'main' | 'dev'
   clerkPublishableKey: string | null
   cloudURL: string | null
+  /** The one server a `--relay-pair` run may pair with (`tools/account-config.mjs`); checked in `relay-pair/input.ts`. */
+  relayPair?: unknown
+}
+
+/**
+ * The one private relay pairing run (`main/relay-pair`), which `index.ts` loads instead of any shell. A start this module
+ * fails (a profile that isn't private) exits 2 with the run's fixed refusal line, never Electron's error dialog.
+ */
+export const relayPairRequested = process.argv.includes('--relay-pair')
+if (relayPairRequested) {
+  process.on('uncaughtException', () => {
+    try {
+      writeSync(1, 'nimbus-relay-pair outcome=refused-start cleanup=unconfirmed forget=not-requested device-key=none\n')
+    } catch {
+      // No stdout: the exit code alone says it.
+      process.exit(2)
+    }
+    process.exit(2)
+  })
 }
 
 const path = app.isPackaged

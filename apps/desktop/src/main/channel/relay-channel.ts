@@ -24,6 +24,8 @@ export interface ChannelSetup {
   /** The computer's Ed25519 key (b64url), which must sign the handshake. */
   signKey: string
   device: DeviceKey
+  /** A §4.1 pairing socket: each `hello` says `"pair": true` (its dial carries `pair=<offerId>`). */
+  pair?: boolean
   /** Opens `GET {cloud}/v1/relay/device/{computerId}?v=1`, signed with the device key. */
   dial: () => Socket
   /** Called once it turned this device away for good, so the next use starts over. */
@@ -247,7 +249,7 @@ export class RelayChannel {
   private startHandshake() {
     this.hello = deviceHello(this.setup.device, unb64url(this.setup.signKey))
     this.state = 'connecting'
-    this.socket?.send(JSON.stringify(this.hello.hello))
+    this.socket?.send(JSON.stringify(this.setup.pair ? { ...this.hello.hello, pair: true } : this.hello.hello))
     const socket = this.socket
     if (this.handshakeTimer) clearTimeout(this.handshakeTimer)
     this.handshakeTimer = setTimeout(() => this.hello && this.socket === socket && socket?.close(1000), HANDSHAKE)

@@ -66,6 +66,15 @@ export function deviceHello(device: DeviceKey, hostSignPub: Uint8Array, seed: Ui
 /** §4.2 B: what the device commits to before the computer shows its half of the code. */
 export const sasCommit = (dk: Uint8Array, nD: Uint8Array) => createHash('sha256').update(Buffer.concat([text('codync/sascommit/v1'), dk, nD])).digest()
 
+/** §4.1: the 6 digits a computer in no account shows while it asks about device key `dk` (`crypto.rs` `pair_check_code`). */
+export function pairCheckCode(dk: Uint8Array, hostSignPub: Uint8Array): string {
+  const h = createHash('sha256').update(Buffer.concat([text('codync/pair-check/v1'), dk, hostSignPub])).digest()
+  return String(h.readUInt32BE(0) % 1_000_000).padStart(6, '0')
+}
+
+/** §4.1: the relay's `pair=` for a one-time pairing code (b64url), as the host publishes it in its ACL `offers`. */
+export const offerId = (code: string) => b64url(createHash('sha256').update(Buffer.concat([text('codync/offer/v1'), unb64url(code)])).digest().subarray(0, 16))
+
 // ---- frames (§6.3) ----
 
 export const CHUNK = 256 * 1024

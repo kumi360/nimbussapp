@@ -1,10 +1,10 @@
-import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
-import { appHeader } from '../../shared/compat'
+import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import type { AccountService } from '../account'
 import { isAttended, onAttention } from '../attention'
-import { identity, signatureHeader } from '../cloud'
+import { identity } from '../cloud'
 import { unb64url } from './crypto.ts'
-import { RelayChannel, unreachable, type ChannelError, type Socket } from './relay-channel.ts'
+import { dialRelay } from './dial.ts'
+import { RelayChannel, unreachable, type ChannelError } from './relay-channel.ts'
 
 // The renderer's way to account computers over the relay: the same calls and streams as the loopback proxy
 // (`host-proxy.ts`), carried by one `RelayChannel` per computer, and each presence the relay tells one.
@@ -32,15 +32,7 @@ async function channelFor(account: AccountService, computerId: string, signKey: 
     computerId,
     signKey,
     device: { key: id.key, pub: unb64url(id.publicKey) },
-    dial: () => {
-      const url = new URL(`v1/relay/device/${computerId}?v=1`, `${base}/`)
-      const headers = { 'Codync-Sig': signatureHeader(id, 'GET', url, Buffer.alloc(0)), 'Codync-App': appHeader(app.getVersion()) }
-      url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:'
-      // Node's WebSocket (undici) takes request headers in its init object.
-      const socket = new WebSocket(url, { headers } as unknown as string[])
-      socket.addEventListener('close', (e) => e.code !== 1000 && console.warn(`relay channel to ${computerId} closed (${e.code} ${e.reason})`))
-      return socket as unknown as Socket
-    },
+    dial: () => dialRelay(new URL(`v1/relay/device/${computerId}?v=1`, `${base}/`), id, computerId),
     onRefused: () => channels.get(key) === channel && channels.delete(key),
     onPresence: (presence) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('channel:presence', { computerId, presence })
