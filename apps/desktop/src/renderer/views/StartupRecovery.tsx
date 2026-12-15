@@ -31,7 +31,7 @@ export function StartupRecovery({ manage }: { manage: () => void }) {
           ))}
         </div>
         <Button kind="secondary" onClick={manage}>Manage computers</Button>
-        {app.host.state.kind !== 'running' ? <HostStateView compact /> : null}
+        {app.host.state.kind !== 'running' && app.host.state.kind !== 'device' ? <HostStateView compact /> : null}
       </div>
     </div>
   )

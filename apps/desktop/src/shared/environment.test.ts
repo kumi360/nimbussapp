@@ -13,7 +13,12 @@ test('development installations cannot share production resources and self-updat
   assert.equal(prod.dataFolder, '.nimbus-host')
   assert.equal(prod.hostLabel, 'app.nimbus.mac.host')
   assert.equal(prod.screenLabel, 'app.nimbus.mac.screen')
-  assert.equal(prod.screenName, 'NimbusScreen')
+  // Single-app TCC: no separately named screen app; the label only identifies the old login item's launchd job.
+  for (const profile of [prod, dev]) {
+    assert.equal('screenName' in profile, false)
+    for (const value of Object.values(profile)) assert.doesNotMatch(String(value), /Nimbus(Dev)?Screen/)
+  }
+  assert.equal(dev.screenLabel, 'app.nimbus.mac.dev.screen')
   assert.equal(prod.supervisor, 'codync-hostw.exe')
   assert.equal(prod.releaseUpdates, false)
   assert.equal(dev.releaseUpdates, false)

@@ -6,8 +6,8 @@ import { homedir, platform, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { app } from 'electron'
 import type { HostState, LocalHost } from '../shared/ipc'
-import { unregisterScreenAgent } from './screen'
-import { identity } from './environment'
+import { suspendScreenAgent } from './screen'
+import { deviceOnly, deviceProfile, identity } from './environment'
 import { hostEnvironmentError } from '../shared/environment'
 import type { HostSetupStage } from './analytics'
 
@@ -15,7 +15,9 @@ import type { HostSetupStage } from './analytics'
 const allowDevEnvOverrides = !app.isPackaged
 export const devPort = allowDevEnvOverrides && process.env.CODYNC_PORT ? Number(process.env.CODYNC_PORT) : null
 export const port = devPort ?? identity.port
-export const dataDir = (allowDevEnvOverrides && process.env.CODYNC_HOME) || join(homedir(), identity.dataFolder)
+/** The host data folder. A packaged QA device profile (`--device-only --user-data-dir`) keeps its own (its SSH trust
+ *  pins and tunnels included), so it never reads or writes the real installation's. */
+export const dataDir = deviceProfile ? join(deviceProfile, 'host') : (allowDevEnvOverrides && process.env.CODYNC_HOME) || join(homedir(), identity.dataFolder)
 if (identity.environment === 'dev' && (port === 19422 || resolve(dataDir) === resolve(homedir(), '.nimbus-host'))) {
   throw new Error('Nimbus Dev requires its own host port and data directory.')
 }
@@ -113,6 +115,8 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   private preparingForUpdate = false
   /** The update request already passed on to the app's updater. */
   private updateRequest: number | null = null
+  /** Restarts computer access that `prepareForUpdate` stopped, when the update is cancelled. */
+  private resumeScreen?: () => void
 
   get binary(): string | null {
     const candidates = [
@@ -153,7 +157,10 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
     this.emit('change')
   }
 
+  /** The device role runs no host of its own (NB-003): its state stays `device`, and nothing installs, restarts,
+   *  uninstalls or stops a host service from this Mac. */
   start() {
+    if (deviceOnly) return this.setState({ kind: 'device' })
     void this.refresh()
   }
 
@@ -162,7 +169,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   }
 
   async refresh() {
-    if (this.preparingForUpdate) return
+    if (deviceOnly || this.preparingForUpdate) return
     if (!this.binary && devPort === null) return this.setupFailed('missing_binary', { kind: 'missingBinary' })
     if (devPort === null && prefs.get('hostRestartAfterAppUpdate') === true && serviceInstalled()) return this.install()
     if (devPort === null && !serviceInstalled()) {
@@ -191,7 +198,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   /** A service operation must never invoke the other environment's binary. */
   async install() {
     const bin = this.binary
-    if (this.preparingForUpdate || this.installing || !bin || devPort !== null) return
+    if (deviceOnly || this.preparingForUpdate || this.installing || !bin || devPort !== null) return
     this.installing = true
     this.stopLoop()
     prefs.set('hostUninstalled', false)
@@ -214,6 +221,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   }
 
   restart() {
+    if (deviceOnly) return
     if (devPort !== null) {
       this.setState({ kind: 'failed', message: 'Restart the manually started development host in its terminal.' })
       return
@@ -238,7 +246,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
 
   async uninstall(): Promise<boolean> {
     const bin = this.binary
-    if (!bin || devPort !== null) return false
+    if (deviceOnly || !bin || devPort !== null) return false
     try {
       await this.verifyBinary(bin)
       this.stopLoop()
@@ -260,12 +268,18 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
    * running program). Linux uses the installed host, which an app update leaves alone.
    */
   async prepareForUpdate() {
+    if (deviceOnly) {
+      // No host service here: `device-node` is this app's child and quits with it; only the screen helper is stopped.
+      this.preparingForUpdate = true
+      this.resumeScreen = suspendScreenAgent()
+      return
+    }
     if (devPort !== null || !bundlesHost) return
     if (this.installing) throw new Error('The host is being installed. Try again when it finishes.')
     this.preparingForUpdate = true
     if (serviceInstalled()) prefs.set('hostRestartAfterAppUpdate', true)
     this.stopLoop()
-    unregisterScreenAgent()
+    this.resumeScreen = suspendScreenAgent()
     const bin = this.binary
     if (!bin) throw new Error('The bundled host is missing.')
     await this.verifyBinary(bin)
@@ -276,11 +290,15 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [sta
   resumeAfterCancelledUpdate() {
     if (!this.preparingForUpdate) return
     this.preparingForUpdate = false
+    this.resumeScreen?.()
+    this.resumeScreen = undefined
+    if (deviceOnly) return
     if (serviceInstalled()) void this.install()
     else void this.refresh()
   }
 
   async isIdleForUpdate(): Promise<boolean> {
+    if (deviceOnly) return !this.preparingForUpdate
     if (this.installing || this.preparingForUpdate || devPort !== null) return false
     // Ask the host first: on Windows its Run entry can be gone while it keeps working.
     const health = await fetchHealth()

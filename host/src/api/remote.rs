@@ -1,12 +1,12 @@
 //! Phones and accounts: push/activity registration, pairing, devices, cloud access and claims.
 
-use super::devices::Caller;
+use super::devices::{Caller, NodeOffer};
 use super::str_arg;
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub};
 use crate::remote::cloud::TokenChange;
 use crate::remote::crypto;
-use crate::store::DeviceSource;
+use crate::store::{DeviceSource, Scope, node_target};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
@@ -70,12 +70,31 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 .map(|d| {
                     let mut v = serde_json::to_value(&d).expect("Device is plain data and always serializes");
                     v["connected"] = connected.contains_key(&d.key).into();
+                    if d.scopes == [Scope::Node] {
+                        v["target"] = node_target(&d.key).into();
+                        v["autoApprove"] = hub.store.device_auto_approve(&d.key).into();
+                    }
                     v
                 })
                 .collect();
             json!({"devices": devices})
         }
         "revokeDevice" => revoke(hub, str_arg(&b, "key")?)?,
+        // The owner's desktop app, over its pinned SSH connection, offering this server to one of its Macs.
+        "deviceOffer" => device_offer(hub, &b).await?,
+        "setDeviceAutoApprove" => {
+            let on = b["on"].as_bool().ok_or_else(|| anyhow!("`on` is required"))?;
+            // Turning Always allow on is the person's own act in the signed Nimbus app here (`desktop_origin`); a
+            // bearer token (the CLI, scripts, agents, a remote SSH management connection) may only turn it off.
+            if on && !(matches!(caller, Caller::Local) && super::desktop_origin::signed_desktop()) {
+                bail!(
+                    "Only the Nimbus app on this computer can turn on Always allow for a Mac: choose Always allow on \
+                     its card in the Nimbus chat here. Nothing changed."
+                );
+            }
+            hub.store.set_device_auto_approve(str_arg(&b, "id")?, on)?;
+            json!({})
+        }
         // A device leaving on its own (deleting the account, starting over): the same as revoking it at the computer.
         "forgetDevice" => revoke(hub, caller.device_key())?,
         "accessRequests" => json!({"requests": hub.cloud.requests_json()}),
@@ -149,6 +168,51 @@ fn revoke(hub: &Arc<Hub>, key: &str) -> Result<Value> {
         tokio::spawn(crate::remote::cloud::revoke_grant(hub.clone(), grant));
     }
     Ok(json!({}))
+}
+
+/// What a client Mac needs to enroll with this server: its pinned identity, the addresses to dial and, unless the
+/// Mac's key is already enrolled, a one-time code bound to that key. Only a server in no account enrolls Macs.
+async fn device_offer(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
+    let computer_id = hub.identity.computer_id();
+    if str_arg(b, "computerId")? != computer_id {
+        bail!("This is a different server than the one this Mac pinned. Check the SSH profile.");
+    }
+    let key = str_arg(b, "deviceKey")?;
+    let raw = crypto::unb64_n::<32>(key).map_err(|_| anyhow!("`deviceKey` must be a 32-byte key"))?;
+    if crypto::b64(&raw) != key {
+        bail!("`deviceKey` must be a 32-byte key");
+    }
+    let name = str_arg(b, "name")?.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        bail!("`name` must be 1 to 100 characters");
+    }
+    if crate::remote::owner::owner(&hub.store).is_some() {
+        bail!("This server is in an account, so it can't enroll computers.");
+    }
+    let port = hub.port;
+    // Shells out to `tailscale`: keep it off the async workers.
+    let urls: Vec<String> = tokio::task::spawn_blocking(move || crate::service::addresses(port))
+        .await?
+        .into_iter()
+        .filter(|url| !url.contains("://127.") && !url.contains("://localhost") && !url.contains("://[::1]"))
+        .collect();
+    let mut offer = json!({
+        "computerId": computer_id,
+        "protocol": crate::remote::nodes::PROTOCOL,
+        "signKey": hub.identity.sign_pub_b64(),
+        "name": crate::remote::managed::computer_name(&hub.store),
+        "urls": urls,
+    });
+    if hub.store.device(key).is_some_and(|d| d.scopes == [Scope::Node]) {
+        offer["enrolled"] = true.into();
+        return Ok(offer);
+    }
+    let offered = NodeOffer { key: key.to_owned(), name: name.to_owned() };
+    let issued = hub.pairing.locked().issue_node(offered);
+    hub.auth_changed();
+    offer["code"] = issued.code.into();
+    offer["expiresAt"] = issued.expires_at.into();
+    Ok(offer)
 }
 
 /// A new one-time pairing code and the QR that carries it (§4.1).

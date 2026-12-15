@@ -223,6 +223,13 @@ impl Screen {
     /// `owner` (a device key) takes the screen from the bots, or hands it back.
     pub fn takeover(&self, owner: &str, on: bool) {
         self.control.locked().user = on.then(|| owner.to_owned());
+        #[cfg(target_os = "macos")]
+        if on && let Ok(link) = self.link() {
+            let active = self.control.locked().agent.is_some();
+            if active && link.tx.send(json!({"method":"cancelComputer"}).to_string()).is_err() {
+                tracing::warn!("screen helper disconnected during takeover");
+            }
+        }
         self.emit();
     }
 

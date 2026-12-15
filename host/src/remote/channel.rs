@@ -97,6 +97,8 @@ pub async fn serve_direct(hub: Arc<Hub>, socket: WebSocket, peer: IpAddr) {
     let (mut sink, mut stream) = socket.split();
     let (in_tx, incoming) = mpsc::channel(64);
     let (outgoing, mut out_rx) = mpsc::channel::<Out>(64);
+    // Weak so the writer still ends once the channel lets go of `outgoing`.
+    let pong = outgoing.downgrade();
     let reader = tokio::spawn(async move {
         while let Some(Ok(msg)) = stream.next().await {
             let v = match msg {
@@ -105,6 +107,13 @@ pub async fn serve_direct(hub: Arc<Hub>, socket: WebSocket, peer: IpAddr) {
                 Message::Close(_) => break,
                 Message::Ping(_) | Message::Pong(_) => continue,
             };
+            // An app-level liveness probe (an enrolled Mac's), answered in the clear: it carries nothing.
+            if v == json!({"t": "ping"}) {
+                if let Some(out) = pong.upgrade() {
+                    let _ = out.try_send(Out::Msg(json!({"t": "pong"})));
+                }
+                continue;
+            }
             if in_tx.send(v).await.is_err() {
                 break;
             }
@@ -182,6 +191,7 @@ pub async fn run(hub: Arc<Hub>, t: Transport, kind: ChannelKind) {
     let mut ch = Channel {
         hub,
         tx,
+        serial: CHANNELS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         jobs: Arc::default(),
         key: hs.key,
         caller: Arc::new(Caller::Local),
@@ -353,7 +363,10 @@ impl Online {
         if let Err(error) = hub.store.touch_device(&key) {
             tracing::warn!(error = format!("{error:#}"), "couldn't record when a device was last seen");
         }
-        crate::analytics::phone_connected(&hub, &key, relayed);
+        // An enrolled Mac isn't a phone.
+        if !devices::is_node(&hub, &key) {
+            crate::analytics::phone_connected(&hub, &key, relayed);
+        }
         Self(hub, key)
     }
 }
@@ -370,9 +383,13 @@ impl Drop for Online {
     }
 }
 
+/// Numbers channels, so an enrolled Mac's answers count only on the channel its steps went down.
+static CHANNELS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 struct Channel {
     hub: Arc<Hub>,
     tx: mpsc::Sender<ToDevice>,
+    serial: u64,
     jobs: Arc<Mutex<HashMap<u64, Job>>>,
     key: String,
     caller: Arc<Caller>,
@@ -515,6 +532,21 @@ impl Channel {
     }
 
     async fn request(&self, id: u64, method: String, b: Value) {
+        if devices::NODE_REPLIES.contains(&method.as_str()) {
+            // Answered here, bound to this channel: a stale or replaced channel's answers don't count.
+            let reply = devices::permit(&self.caller, &method)
+                .map_err(anyhow::Error::from)
+                .and_then(|()| self.hub.nodes.reply(self.caller.device_key(), self.serial, &method, &b));
+            let reply = match reply {
+                Ok(ok) => json!({"id": id, "ok": ok}),
+                Err(e) => {
+                    let (status, message) = api::error_status(&e);
+                    err(id, status.as_u16(), &message)
+                }
+            };
+            self.send(reply).await;
+            return;
+        }
         if self.count(false) >= MAX_REQUESTS {
             self.send(err(id, 429, "too many requests in flight")).await;
             return;
@@ -548,6 +580,7 @@ impl Channel {
 #[cfg(test)]
 mod tests {
     mod accounts;
+    mod enrolled_macs;
     mod screen_signaling;
     use super::*;
     use crate::remote::identity::Identity;

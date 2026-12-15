@@ -17,7 +17,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "907F1F4A709111FC7178EAE9"
-               BuildableName = "Screen.app"
+               BuildableName = "Screen"
                BlueprintName = "Screen"
                ReferencedContainer = "container:Codync.xcodeproj">
             </BuildableReference>
@@ -34,7 +34,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "907F1F4A709111FC7178EAE9"
-            BuildableName = "Screen.app"
+            BuildableName = "Screen"
             BlueprintName = "Screen"
             ReferencedContainer = "container:Codync.xcodeproj">
          </BuildableReference>
@@ -57,7 +57,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "907F1F4A709111FC7178EAE9"
-            BuildableName = "Screen.app"
+            BuildableName = "Screen"
             BlueprintName = "Screen"
             ReferencedContainer = "container:Codync.xcodeproj">
          </BuildableReference>
@@ -76,7 +76,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "907F1F4A709111FC7178EAE9"
-            BuildableName = "Screen.app"
+            BuildableName = "Screen"
             BlueprintName = "Screen"
             ReferencedContainer = "container:Codync.xcodeproj">
          </BuildableReference>

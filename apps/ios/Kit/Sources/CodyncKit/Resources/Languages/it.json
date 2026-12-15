@@ -2944,5 +2944,9 @@
   "Back in the message box to edit": "Di nuovo nella casella del messaggio per modificarlo",
   "Y edits": "Y modifica",
   "E edits": "E modifica",
-  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Aggiorna Codync su {host}: per modificare un messaggio in coda serve la versione {version} o successiva."
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Aggiorna Codync su {host}: per modificare un messaggio in coda serve la versione {version} o successiva.",
+  "Enrolled Mac": "Mac registrato",
+  "ID {id}": "ID {id}",
+  "Always allow computer use": "Consenti sempre il controllo del computer",
+  "To allow it, use Nimbus on {name} or a phone paired with Control.": "Per consentirlo, usa Nimbus su {name} o un telefono associato con Control."
 }

@@ -3,13 +3,19 @@
 //! Tools run on the computer-use driver (`cua.rs`); on Linux desktops it doesn't support, on
 //! Codync Screen's portal input (`helper_tools.rs`).
 
+use super::Screen;
+#[cfg(target_os = "macos")]
+use super::agent_desktop as driver;
+#[cfg(not(target_os = "macos"))]
+use super::cua as driver;
 #[cfg(target_os = "linux")]
 use super::helper_tools;
-use super::{Screen, cua};
 use crate::hub::Hub;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
+
+mod remote;
 
 const TYPE_LOGIN: &str = "type_login";
 
@@ -28,7 +34,7 @@ fn backend() -> Backend {
 
 #[cfg(target_os = "linux")]
 fn backend() -> Backend {
-    if cua::linux_session() && cua::executable().is_some() { Backend::Driver } else { Backend::Helper }
+    if driver::linux_session() && driver::executable().is_some() { Backend::Driver } else { Backend::Helper }
 }
 
 impl Screen {
@@ -41,18 +47,22 @@ impl Screen {
 
 /// The `computer` MCP tools on this computer, for `bot`: a plan thread gets only those that look.
 pub async fn computer_tools(hub: &Arc<Hub>, bot: &str) -> Value {
-    let screen = &hub.screen;
     let mut tools = match backend() {
-        Backend::Driver => cua::tools(screen).await,
+        #[cfg(target_os = "macos")]
+        Backend::Driver => driver::tools(),
+        #[cfg(not(target_os = "macos"))]
+        Backend::Driver => driver::tools(&hub.screen).await,
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::tools(),
     };
-    if looks_only(hub, bot) {
+    let looks = looks_only(hub, bot);
+    if looks {
         let backend = backend();
         tools.retain(|tool| tool["name"].as_str().is_some_and(|name| reads(backend, name)));
-    } else if cfg!(not(windows)) {
+    } else if cfg!(not(any(windows, target_os = "macos"))) {
         tools.push(type_login_tool());
     }
+    remote::merge_tools(hub, &mut tools, looks);
     json!({"tools": tools})
 }
 
@@ -69,15 +79,16 @@ pub fn read_only(name: &str) -> bool {
 /// [`read_only`] on `backend`.
 fn reads(backend: Backend, name: &str) -> bool {
     match backend {
+        _ if name == remote::LIST_COMPUTERS => true,
         _ if name == TYPE_LOGIN => false,
-        Backend::Driver => cua::offered(name) && cua::read_only(name),
+        Backend::Driver => driver::offered(name) && driver::read_only(name),
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::read_only(name),
     }
 }
 
-/// `bot`'s config, when it may use the computer now.
-fn allowed(hub: &Hub, bot: &str) -> Result<crate::store::BotConfig> {
+/// `bot`'s config, when computer use is on for it (on any computer).
+fn bot_allowed(hub: &Hub, bot: &str) -> Result<crate::store::BotConfig> {
     let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
     // A thread uses the computer only while its bot does, as `manage::call` checks both.
     let bot_on = !row.config.is_thread()
@@ -85,10 +96,16 @@ fn allowed(hub: &Hub, bot: &str) -> Result<crate::store::BotConfig> {
     if !(row.config.computer && bot_on) {
         bail!("Computer use is turned off for this bot.");
     }
+    Ok(row.config)
+}
+
+/// `bot`'s config, when it may use this computer now.
+fn allowed(hub: &Hub, bot: &str) -> Result<crate::store::BotConfig> {
+    let config = bot_allowed(hub, bot)?;
     if !hub.screen.computer_use() {
         bail!("Remote screen is turned off on this computer. Turn it on in Codync's menu there.");
     }
-    Ok(row.config)
+    Ok(config)
 }
 
 /// `bot`'s switches again once `call` has the computer, as they may have been turned off while it waited: one turned
@@ -102,15 +119,25 @@ fn recheck<'a>(hub: &Hub, bot: &str, call: super::lock::Call<'a>) -> Result<supe
     Ok(call)
 }
 
-/// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent.
-pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Result<Value> {
+/// Runs one `computer` tool for `bot`: `{content, isError?}` for the agent. With a `target`, on that enrolled Mac
+/// (`remote_computer`), never here.
+pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, mut args: Value) -> Result<Value> {
+    if name == remote::LIST_COMPUTERS {
+        return remote::list_computers(hub, bot);
+    }
+    if let Some(target) = remote::take_target(&mut args)? {
+        return remote::call(hub, bot, name, &target, args).await;
+    }
     let backend = backend();
-    if matches!(backend, Backend::Driver) && name != TYPE_LOGIN && !cua::offered(name) {
+    if matches!(backend, Backend::Driver) && name != TYPE_LOGIN && !driver::offered(name) {
         bail!("unknown computer tool `{name}`");
     }
     let read_only = reads(backend, name);
     if !read_only && looks_only(hub, bot) {
         bail!("A plan thread may only look at the computer: `{name}` would change something.");
+    }
+    if cfg!(target_os = "macos") && name == TYPE_LOGIN {
+        bail!("Saved login entry requires a verified secure field and is unavailable on macOS.");
     }
     let cfg = allowed(hub, bot)?;
     let screen = &hub.screen;
@@ -119,7 +146,7 @@ pub async fn computer(hub: &Arc<Hub>, bot: &str, name: &str, args: Value) -> Res
         return type_login(hub, bot, backend, args).await;
     }
     match backend {
-        Backend::Driver => cua::call(screen, bot, name, args).await,
+        Backend::Driver => driver::call(screen, bot, name, args).await,
         #[cfg(target_os = "linux")]
         Backend::Helper => helper_tools::run(screen, name, args).await,
     }
@@ -188,14 +215,9 @@ async fn type_login(hub: &Arc<Hub>, bot: &str, backend: Backend, args: Value) ->
     };
     match backend {
         Backend::Driver => {
-            // macOS: into the checked app, in the background; Linux: the active window it checked.
-            let args = if cfg!(target_os = "macos") {
-                json!({"pid": focus["pid"], "text": text})
-            } else {
-                json!({"scope": "desktop", "text": text})
-            };
+            let args = json!({"scope": "desktop", "text": text});
             // The driver's answer may quote what it typed: the agent gets only the outcome.
-            let res = cua::call(screen, bot, "type_text", args).await?;
+            let res = driver::call(screen, bot, "type_text", args).await?;
             if res["isError"] == true {
                 bail!("Couldn't type into {app}'s field. Click it again and retry.");
             }
@@ -275,7 +297,9 @@ mod tests {
         let tools = computer_tools(&hub, "mika").await;
         let names: Vec<&str> = tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
         assert!(names.iter().any(|name| !read_only(name)), "{names:?}");
-        assert_eq!(names.contains(&TYPE_LOGIN), cfg!(not(windows)));
+        // Inherited case, changed for NB-003: a Mac no longer offers `type_login` (`computer_tools` leaves it out and
+        // `computer` refuses it there, as a saved login needs a verified secure field). It was `cfg!(not(windows))`.
+        assert_eq!(names.contains(&TYPE_LOGIN), cfg!(not(any(windows, target_os = "macos"))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -286,3 +310,6 @@ mod tests {
         assert!(t["inputSchema"]["properties"]["pid"].is_object());
     }
 }
+
+#[cfg(test)]
+mod target_tests;

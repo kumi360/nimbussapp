@@ -2,6 +2,7 @@
 
 use super::{Store, logged, now_ms};
 use crate::LockExt;
+use crate::remote::crypto;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -17,12 +18,34 @@ pub enum DeviceSource {
     Account,
 }
 
-/// What a device may do (wire values `control` / `screen`).
+/// What a device may do (wire values `control` / `screen` / `node`).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Scope {
     Control,
     Screen,
+    /// An enrolled client Mac this server's bots may operate; it can do nothing else here.
+    Node,
+}
+
+/// The ID a server shows for an enrolled computer: the existing install ID (`crypto::computer_id`,
+/// `SHA-256(pub)[0..16]` base64url) of its device key, which is enrolled with this server only. Empty for a
+/// key that isn't 32 bytes of base64url, which [`is_node_target`] never accepts.
+pub fn node_target(key: &str) -> String {
+    crypto::unb64_n::<32>(key).map_or_else(|_| String::new(), |k| crypto::computer_id(&k))
+}
+
+/// Whether `target` has the shape of a [`node_target`]: canonical base64url of exactly 16 bytes.
+pub fn is_node_target(target: &str) -> bool {
+    crypto::unb64_n::<16>(target).is_ok_and(|raw| crypto::b64(&raw) == target)
+}
+
+/// One enrollment of a computer (`Scope::Node`): its key and when that enrollment was made. A computer removed and
+/// enrolled again is another enrollment, even with the same key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeEnrollment {
+    key: String,
+    created_at: i64,
 }
 
 /// How a device stands with accounts (columns `account`, `no_account`).
@@ -108,7 +131,10 @@ impl Store {
         Ok(st.query_map([], row_device)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Adds (or, for a key paired again, refreshes) an authorized device.
+    /// Adds (or, for a key paired again, refreshes) an authorized device. A computer enrolled again in place
+    /// (`Scope::Node` only) is another enrollment ([`NodeEnrollment`]): its `created_at` moves past the earlier one's
+    /// even when both fall in the same millisecond, so nothing saved for the earlier enrollment applies to it. Every
+    /// other device keeps the `created_at` it was first paired with.
     pub fn put_device(&self, d: &Device) -> Result<()> {
         let (account, no_account) = match &d.account {
             DeviceAccount::Unrecorded => (None, false),
@@ -120,7 +146,8 @@ impl Store {
             "INSERT INTO devices(key, name, platform, source, grant_id, scopes, lease_until, created_at, account, no_account)
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(key) DO UPDATE SET name = ?2, platform = ?3, source = ?4, grant_id = ?5,
-               scopes = ?6, lease_until = ?7, account = ?9, no_account = ?10",
+               scopes = ?6, lease_until = ?7, account = ?9, no_account = ?10, auto_approve = 0,
+               created_at = CASE WHEN ?6 = ?11 THEN MAX(?8, created_at + 1) ELSE created_at END",
             params![
                 d.key,
                 d.name,
@@ -131,10 +158,61 @@ impl Store {
                 d.lease_until,
                 d.created_at,
                 account,
-                no_account
+                no_account,
+                serde_json::to_string(&[Scope::Node])?
             ],
         )?;
         Ok(())
+    }
+
+    /// The enrolled computers (`Scope::Node` only), oldest first.
+    pub fn node_devices(&self) -> Result<Vec<Device>> {
+        Ok(self.devices()?.into_iter().filter(|d| d.scopes == [Scope::Node]).collect())
+    }
+
+    /// Whether the owner always allows computer use on this enrolled computer (by device key).
+    pub fn device_auto_approve(&self, key: &str) -> bool {
+        let c = self.db.locked();
+        let row = c.query_row("SELECT auto_approve FROM devices WHERE key = ?1", [key], |r| r.get::<_, bool>(0));
+        logged("device auto-approve", row.optional()).flatten().unwrap_or(false)
+    }
+
+    /// The enrollment of the computer shown as `target` ([`node_target`]), as it stands now.
+    pub fn node_enrollment(&self, target: &str) -> Result<NodeEnrollment> {
+        anyhow::ensure!(is_node_target(target), "That isn't a computer ID from list_computers.");
+        self.node_devices()?
+            .into_iter()
+            .find(|d| node_target(&d.key) == target)
+            .map(|d| NodeEnrollment { key: d.key, created_at: d.created_at })
+            .ok_or_else(|| anyhow::anyhow!("That computer isn't enrolled with this server."))
+    }
+
+    /// Turns Always allow on or off for the enrolled computer shown as `target` ([`node_target`]), for the
+    /// enrollment it has now only: an error, and nothing saved, when it was removed or enrolled again meanwhile.
+    pub fn set_device_auto_approve(&self, target: &str, on: bool) -> Result<()> {
+        let enrollment = self.node_enrollment(target)?;
+        anyhow::ensure!(
+            self.save_device_auto_approve(&enrollment, on)?,
+            "That computer was removed or enrolled again just now. Check list_computers and try again."
+        );
+        Ok(())
+    }
+
+    /// Turns Always allow on for `enrollment` only while it is still that enrollment of a computer: false, and nothing
+    /// saved, when the computer was removed since, or removed and enrolled again.
+    pub fn keep_device_auto_approve(&self, enrollment: &NodeEnrollment) -> Result<bool> {
+        self.save_device_auto_approve(enrollment, true)
+    }
+
+    /// Saves Always allow as `on` in one conditional update, only while the row is still `enrollment` of a computer
+    /// (same key, same `created_at`, `Scope::Node` only); whether it was saved.
+    fn save_device_auto_approve(&self, enrollment: &NodeEnrollment, on: bool) -> Result<bool> {
+        let node = serde_json::to_string(&[Scope::Node])?;
+        let saved = self.db.locked().execute(
+            "UPDATE devices SET auto_approve = ?4 WHERE key = ?1 AND created_at = ?2 AND scopes = ?3",
+            params![enrollment.key, enrollment.created_at, node, on],
+        )?;
+        Ok(saved == 1)
     }
 
     /// Removes a device with its push and Live Activity tickets; false when it wasn't there.
@@ -379,5 +457,188 @@ mod tests {
         s.remove_push_ticket("new-activity").unwrap();
         assert_eq!(s.activity_tickets("bot").len(), 0);
         assert_eq!(s.activity_tickets("bot2"), ["other-bot"]);
+    }
+
+    // MARK: enrolled computers (NB-003)
+
+    /// A well-formed device key that differs per `n`.
+    fn mac_key(n: u8) -> String {
+        crypto::b64(&[n; 32])
+    }
+
+    fn row(key: &str, name: &str, scopes: &[Scope]) -> Device {
+        Device {
+            key: key.to_owned(),
+            name: name.to_owned(),
+            platform: "macos".into(),
+            source: DeviceSource::Local,
+            grant_id: None,
+            scopes: scopes.to_vec(),
+            lease_until: None,
+            created_at: 1,
+            last_seen_at: None,
+            account: DeviceAccount::SignedOut,
+        }
+    }
+
+    #[test]
+    fn only_devices_with_the_node_scope_alone_are_enrolled_computers() {
+        let s = temp_store();
+        s.put_device(&row(&mac_key(1), "Studio Mac", &[Scope::Node])).unwrap();
+        s.put_device(&Device { created_at: 2, ..row(&mac_key(2), "Travel Mac", &[Scope::Node]) }).unwrap();
+        s.put_device(&row("phone", "Phone", &[Scope::Control, Scope::Screen])).unwrap();
+        s.put_device(&row(&mac_key(3), "Mixed", &[Scope::Node, Scope::Control])).unwrap();
+        s.put_device(&row(&mac_key(4), "Nothing", &[])).unwrap();
+        let nodes = s.node_devices().unwrap();
+        let names: Vec<&str> = nodes.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["Studio Mac", "Travel Mac"], "only the two, oldest first");
+        assert_eq!(s.devices().unwrap().len(), 5);
+
+        // The scope is stored and sent as `node`, and comes back as what it was.
+        assert_eq!(serde_json::to_value(Scope::Node).unwrap(), "node");
+        assert_eq!(serde_json::from_str::<Scope>("\"node\"").unwrap(), Scope::Node);
+        let got = s.device(&mac_key(1)).unwrap();
+        assert_eq!((got.scopes.as_slice(), &got.account), ([Scope::Node].as_slice(), &DeviceAccount::SignedOut));
+        assert_eq!(serde_json::to_value(&got).unwrap()["scopes"], serde_json::json!(["node"]));
+    }
+
+    #[test]
+    fn a_computers_id_is_the_install_id_of_its_key() {
+        let (a, b) = (mac_key(1), mac_key(2));
+        let id = node_target(&a);
+        assert_eq!(id, crypto::computer_id(&[1; 32]));
+        assert_eq!(id, node_target(&a), "the same key is the same computer");
+        assert_ne!(id, node_target(&b));
+        assert!(is_node_target(&id) && is_node_target(&node_target(&b)));
+
+        // A key that isn't 32 bytes of base64url has no ID.
+        let (longer, short, long) = (format!("{a}A"), crypto::b64(&[1; 31]), crypto::b64(&[1; 33]));
+        for key in ["", "not-a-key", "dk1", &a[1..], longer.as_str(), short.as_str(), long.as_str()] {
+            assert_eq!(node_target(key), "", "{key:?}");
+        }
+        // And nothing but 16 bytes of base64url, written the one canonical way, has the shape of an ID.
+        let (longer, padded, loose) = (format!("{id}A"), format!("{id}=="), format!("{}B", &id[..id.len() - 1]));
+        let not_ids = ["", "Studio Mac", a.as_str(), &id[1..], longer.as_str(), padded.as_str(), loose.as_str()];
+        for target in not_ids {
+            assert!(!is_node_target(target), "{target:?}");
+        }
+        assert!(!is_node_target(&"+".repeat(id.len())), "base64url only");
+    }
+
+    #[test]
+    fn always_allow_is_off_until_set_for_one_computer_and_off_again_when_it_enrolls_again() {
+        let s = temp_store();
+        let (a, b) = (mac_key(1), mac_key(2));
+        s.put_device(&row(&a, "Studio Mac", &[Scope::Node])).unwrap();
+        s.put_device(&row(&b, "Travel Mac", &[Scope::Node])).unwrap();
+        assert!(!s.device_auto_approve(&a) && !s.device_auto_approve(&b), "off by default");
+        assert!(!s.device_auto_approve("nobody"));
+
+        s.set_device_auto_approve(&node_target(&a), true).unwrap();
+        assert!(s.device_auto_approve(&a));
+        assert!(!s.device_auto_approve(&b), "one Mac's Always allow is not another's");
+        s.set_device_auto_approve(&node_target(&a), true).unwrap();
+        assert!(s.device_auto_approve(&a), "setting it twice leaves it on");
+        s.set_device_auto_approve(&node_target(&b), true).unwrap();
+        s.set_device_auto_approve(&node_target(&a), false).unwrap();
+        assert!(!s.device_auto_approve(&a) && s.device_auto_approve(&b));
+
+        // Enrolling the same key again asks the owner again, whatever else stays the same.
+        s.put_device(&row(&b, "Travel Mac", &[Scope::Node])).unwrap();
+        assert!(!s.device_auto_approve(&b), "enrolling again turns Always allow off");
+
+        // Removing a Mac takes its Always allow with it, also for the same key enrolling later.
+        s.set_device_auto_approve(&node_target(&b), true).unwrap();
+        assert!(s.remove_device(&b).unwrap());
+        assert!(!s.device_auto_approve(&b));
+        assert!(s.set_device_auto_approve(&node_target(&b), true).is_err(), "a removed Mac has no setting");
+        s.put_device(&row(&b, "Travel Mac", &[Scope::Node])).unwrap();
+        assert!(!s.device_auto_approve(&b));
+    }
+
+    #[test]
+    fn always_allow_is_only_for_an_enrolled_computer_named_by_its_id() {
+        let s = temp_store();
+        let (mac, phone, mixed) = (mac_key(1), mac_key(2), mac_key(3));
+        s.put_device(&row(&mac, "Studio Mac", &[Scope::Node])).unwrap();
+        s.put_device(&row(&phone, "Phone", &[Scope::Control, Scope::Screen])).unwrap();
+        s.put_device(&row(&mixed, "Mixed", &[Scope::Node, Scope::Control])).unwrap();
+
+        // Not an ID at all: the key, the name, nothing, a pattern.
+        for target in [mac.as_str(), "Studio Mac", "", "*", "%"] {
+            let why = s.set_device_auto_approve(target, true).unwrap_err().to_string();
+            assert!(why.contains("computer ID"), "{target:?}: {why}");
+        }
+        // An ID, but of no enrolled computer: a stranger, a phone, a device that is more than a node.
+        for target in [node_target(&mac_key(9)), node_target(&phone), node_target(&mixed)] {
+            let why = s.set_device_auto_approve(&target, true).unwrap_err().to_string();
+            assert!(why.contains("isn't enrolled"), "{target}: {why}");
+        }
+        for key in [&mac, &phone, &mixed] {
+            assert!(!s.device_auto_approve(key), "none of those turned anything on");
+        }
+        // The enrollment a card is asked on is found the same way, so no card is ever asked for any of them.
+        assert!(s.node_enrollment(&mac).unwrap_err().to_string().contains("computer ID"));
+        assert!(s.node_enrollment(&node_target(&phone)).unwrap_err().to_string().contains("isn't enrolled"));
+        assert!(s.node_enrollment(&node_target(&mixed)).unwrap_err().to_string().contains("isn't enrolled"));
+    }
+
+    #[test]
+    fn an_always_allow_answer_is_kept_only_for_the_enrollment_it_was_asked_on() {
+        let s = temp_store();
+        let (a, b) = (mac_key(1), mac_key(2));
+        s.put_device(&row(&a, "Studio Mac", &[Scope::Node])).unwrap();
+        s.put_device(&row(&b, "Travel Mac", &[Scope::Node])).unwrap();
+        let asked = s.node_enrollment(&node_target(&a)).unwrap();
+        assert_eq!(asked, NodeEnrollment { key: a.clone(), created_at: 1 });
+        assert!(s.keep_device_auto_approve(&asked).unwrap());
+        assert!(s.device_auto_approve(&a) && !s.device_auto_approve(&b), "only the Mac it was asked on");
+        assert!(s.keep_device_auto_approve(&asked).unwrap(), "keeping it twice leaves it on");
+
+        // Removed since: there is nothing to keep it for.
+        assert!(s.remove_device(&a).unwrap());
+        assert!(!s.keep_device_auto_approve(&asked).unwrap());
+        assert!(!s.device_auto_approve(&a));
+
+        // Removed and enrolled again later with the same key: another enrollment, which nobody was asked about.
+        s.put_device(&Device { created_at: 2, ..row(&a, "Studio Mac", &[Scope::Node]) }).unwrap();
+        assert!(!s.keep_device_auto_approve(&asked).unwrap());
+        assert!(!s.device_auto_approve(&a), "an answer to the old card turns nothing on");
+        let again = s.node_enrollment(&node_target(&a)).unwrap();
+        assert_ne!(again, asked);
+        assert!(s.keep_device_auto_approve(&again).unwrap());
+        assert!(s.device_auto_approve(&a) && !s.device_auto_approve(&b));
+    }
+
+    #[test]
+    fn an_always_allow_answer_is_not_kept_for_a_device_that_is_no_longer_only_a_computer() {
+        let s = temp_store();
+        let a = mac_key(1);
+        s.put_device(&row(&a, "Studio Mac", &[Scope::Node])).unwrap();
+        let asked = s.node_enrollment(&node_target(&a)).unwrap();
+        let more_or_less: [&[Scope]; 3] = [&[Scope::Node, Scope::Control], &[Scope::Control, Scope::Screen], &[]];
+        for scopes in more_or_less {
+            s.put_device(&row(&a, "Studio Mac", scopes)).unwrap();
+            assert!(!s.keep_device_auto_approve(&asked).unwrap(), "{scopes:?}");
+            assert!(!s.device_auto_approve(&a), "{scopes:?}");
+        }
+    }
+
+    /// Enrolling again asks the owner again (plan NB-003: "Upsert resets `auto_approve`"), so an Always allow answered
+    /// on a card from before it must not turn the setting back on. That holds too when the Mac enrolled again in
+    /// place, without being removed first, which is what a second enrollment of an enrolled key does.
+    #[test]
+    fn an_always_allow_answer_from_before_a_mac_enrolled_again_in_place_is_not_kept() {
+        let s = temp_store();
+        let a = mac_key(1);
+        s.put_device(&row(&a, "Studio Mac", &[Scope::Node])).unwrap();
+        let asked = s.node_enrollment(&node_target(&a)).unwrap();
+        s.set_device_auto_approve(&node_target(&a), true).unwrap();
+
+        s.put_device(&Device { created_at: 2, ..row(&a, "Studio Mac", &[Scope::Node]) }).unwrap();
+        assert!(!s.device_auto_approve(&a), "enrolling again turned Always allow off");
+        assert!(!s.keep_device_auto_approve(&asked).unwrap(), "the card was for the earlier enrollment");
+        assert!(!s.device_auto_approve(&a), "and its answer leaves Always allow off");
+        assert_ne!(s.node_enrollment(&node_target(&a)).unwrap(), asked, "enrolling again is another enrollment");
     }
 }

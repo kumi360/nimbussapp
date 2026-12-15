@@ -9,7 +9,8 @@ if (process.platform === 'darwin') {
 }
 
 export default defineConfig({
-  main: {},
+  // `index.ts` loads each role's modules on demand; their chunks sit beside it so `__dirname` paths stay the same.
+  main: { build: { rollupOptions: { output: { chunkFileNames: '[name]-[hash].js' } } } },
   preload: {},
   renderer: {
     resolve: { alias: { '@shared': resolve('src/shared') } },

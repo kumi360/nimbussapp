@@ -64,7 +64,7 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     electron: { app: { isPackaged: options.isPackaged ?? !options.devPort, getPath: () => '/prefs' } },
     './environment': { identity },
     '../shared/environment': { hostEnvironmentError },
-    './screen': { unregisterScreenAgent: () => { order.push('unregisterScreen') } },
+    './screen': { suspendScreenAgent: () => { order.push('suspendScreen'); return () => { order.push('resumeScreen') } } },
   }, {
     __dirname: '/app/out/main',
     process: {

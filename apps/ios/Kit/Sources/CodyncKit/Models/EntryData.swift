@@ -58,6 +58,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var diffs: [FileDiff]?
     public var locations: [Location]?
     public var options: [PermissionOption]?
+    /// permission: a computer step on another Mac (host `computer_card`), with the Mac it acts on.
+    public var computer: ComputerTarget?
     /// Additive notice card (its `status` is a `DecisionStatus`). Permission options retain their existing object format.
     public var decision: Bool?
     public var question: String?
@@ -133,6 +135,15 @@ public struct EntryData: Codable, Hashable, Sendable {
         self.text = text
         self.status = status
         self.clientNonce = clientNonce
+    }
+}
+
+/// The Mac a computer step's card acts on (`computer` on a permission entry), named as the host knows it.
+public struct ComputerTarget: Codable, Hashable, Sendable {
+    public var mac: String
+
+    public init(mac: String) {
+        self.mac = mac
     }
 }
 

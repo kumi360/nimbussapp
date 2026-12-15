@@ -4,11 +4,12 @@ import { hostUpdateFixture } from './test-support/host-update.ts'
 import { settle } from './test-support/main-module.ts'
 
 for (const platform of ['darwin', 'win32']) {
-  test(`${platform}: updating stops the bundled host after unregistering screen and persists restart`, async () => {
+  test(`${platform}: updating stops the bundled host after suspending screen and persists restart`, async () => {
     const f = hostUpdateFixture({ platform })
     await f.host.prepareForUpdate()
     await settle()
-    assert.deepEqual(f.order, ['unregisterScreen', 'stop'])
+    // Suspended, not switched off: the helper stays stopped for the replacement and nothing resumes it meanwhile.
+    assert.deepEqual(f.order, ['suspendScreen', 'stop'])
     assert.equal(f.persisted.hostRestartAfterAppUpdate, true)
     await f.host.refresh()
     assert.deepEqual(f.calls, [['stop']], 'refresh cannot restart the host during replacement')
@@ -32,6 +33,7 @@ test('an install already in progress prevents update preparation from stopping t
   await settle()
   await assert.rejects(f.host.prepareForUpdate(), /being installed/)
   assert.equal(f.calls.some((args) => args[0] === 'stop'), false)
+  assert.equal(f.order.includes('suspendScreen'), false, 'computer access keeps running too')
   await f.tick(1000)
   await installing
 })
@@ -40,6 +42,12 @@ test('missing bundled binary rejects preparation without pretending stop succeed
   const f = hostUpdateFixture({ missingBinary: true })
   await assert.rejects(f.host.prepareForUpdate(), /bundled host is missing/)
   assert.equal(f.calls.length, 0)
+  // Computer access was already stopped for the replacement: giving up brings it back, once.
+  assert.deepEqual(f.order, ['suspendScreen'])
+  f.host.resumeAfterCancelledUpdate()
+  f.host.resumeAfterCancelledUpdate()
+  await settle()
+  assert.deepEqual(f.order, ['suspendScreen', 'resumeScreen'])
 })
 
 test('failed stop reports the error and cancellation reinstalls the service once', async () => {
@@ -50,6 +58,21 @@ test('failed stop reports the error and cancellation reinstalls the service once
   f.host.resumeAfterCancelledUpdate()
   await settle()
   assert.deepEqual(f.calls, [['stop'], ['install', '--port', '19422']])
+  assert.deepEqual(f.order, ['suspendScreen', 'stop', 'resumeScreen', 'install'], 'computer access resumes once, before the host returns')
+  await f.tick(1000)
+})
+
+test('cancelling a prepared update resumes computer access once, and never without a suspension', async () => {
+  const f = hostUpdateFixture()
+  f.host.resumeAfterCancelledUpdate()
+  await settle()
+  assert.deepEqual(f.order, [], 'nothing was suspended, so nothing resumes or reinstalls')
+  await f.host.prepareForUpdate()
+  assert.deepEqual(f.order, ['suspendScreen', 'stop'])
+  f.host.resumeAfterCancelledUpdate()
+  f.host.resumeAfterCancelledUpdate()
+  await settle()
+  assert.deepEqual(f.order, ['suspendScreen', 'stop', 'resumeScreen', 'install'])
   await f.tick(1000)
 })
 

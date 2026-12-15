@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 16;
+pub const SCHEMA: i64 = 17;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -27,6 +27,7 @@ pub const SCHEMA: i64 = 16;
 /// 14: a bot's `threadWorktrees` (a bool) becomes `worktreeMode` (see [`worktree_modes`]).
 /// 15: Slow down near usage limit goes off for every bot (see [`slow_near_limit_off`]).
 /// 16: a bot's Approvals (`permission`) give way to its agent's mode alone (see [`approvals_to_modes`]).
+/// 17: an enrolled computer remembers whether its owner always allows computer use on it (`devices.auto_approve`).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -72,6 +73,9 @@ fn migrate(c: &Connection) -> Result<()> {
     }
     if version < 16 {
         approvals_to_modes(c)?;
+    }
+    if version < 17 {
+        ensure_auto_approve(c)?;
     }
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
@@ -203,6 +207,18 @@ fn ensure_no_account(c: &Connection) -> Result<()> {
         })?;
     if !has {
         c.execute_batch("ALTER TABLE devices ADD COLUMN no_account INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    Ok(())
+}
+
+/// Off for every computer until its owner chooses Always allow on it.
+fn ensure_auto_approve(c: &Connection) -> Result<()> {
+    let has: bool =
+        c.query_row("SELECT count(*) > 0 FROM pragma_table_info('devices') WHERE name = 'auto_approve'", [], |r| {
+            r.get(0)
+        })?;
+    if !has {
+        c.execute_batch("ALTER TABLE devices ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0;")?;
     }
     Ok(())
 }
@@ -420,7 +436,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::LockExt;
-    use crate::store::WorktreeMode;
+    use crate::store::{DeviceAccount, DeviceSource, Scope, WorktreeMode, node_target};
 
     fn temp_db() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-test-{}", uuid::Uuid::new_v4()));
@@ -442,7 +458,7 @@ mod tests {
         }
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty());
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
@@ -498,7 +514,7 @@ mod tests {
         let s = Store::open(&db).unwrap();
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(chat, ["info"]);
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
     }
 
     #[test]
@@ -549,7 +565,7 @@ mod tests {
         let file = s.entry("file").unwrap().data;
         assert!(file["thread"]["id"] == "task-1" && file["task"].is_null() && file.get("item").is_none(), "{file}");
         assert_eq!(s.entry("own").unwrap().data, serde_json::json!({"text": "hi", "final": true}));
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
     }
 
     #[test]
@@ -578,7 +594,7 @@ mod tests {
         drop(s);
         let s = Store::open(&db).unwrap();
         assert!(s.bot("on").unwrap().expect("the bot").config.slow_near_limit);
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
     }
 
     #[test]
@@ -631,7 +647,7 @@ mod tests {
         assert_eq!((parked["mode"].as_str(), parked.get("permission")), (Some(codync_agent::modes::APPROVE), None));
         let archived: serde_json::Value = serde_json::from_str(&archived).unwrap();
         assert_eq!(archived["setup"]["approval"], serde_json::json!({"mode": codync_agent::modes::APPROVE}));
-        assert_eq!(s.kv_get("schema").as_deref(), Some("16"));
+        assert_eq!(s.kv_get("schema").as_deref(), Some("17"));
     }
 
     #[test]
@@ -677,5 +693,166 @@ mod tests {
         assert_eq!(s.kv_get("read.root"), None);
         assert_eq!(s.kv_get("lane.session.b@b/root"), None);
         assert_eq!(s.kv_get("lane.session.b@b/routine-r1").as_deref(), Some("s2"), "a run's session stays");
+    }
+
+    /// The `devices` table exactly as a schema 16 host left it: `migrate_3`'s table with `account` (7) and
+    /// `no_account` (8) added and no `auto_approve`, then the rows such a host wrote (source and scopes in their
+    /// wire spelling), with their push and Live Activity tickets.
+    const DEVICES_V16: &str = "DROP TABLE devices;
+         CREATE TABLE devices(
+            key TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL,
+            source TEXT NOT NULL, grant_id TEXT, scopes TEXT NOT NULL,
+            lease_until INTEGER, created_at INTEGER NOT NULL, last_seen_at INTEGER);
+         ALTER TABLE devices ADD COLUMN account TEXT;
+         ALTER TABLE devices ADD COLUMN no_account INTEGER NOT NULL DEFAULT 0;
+         UPDATE kv SET v = '16' WHERE k = 'schema';
+         INSERT INTO devices(key, name, platform, source, grant_id, scopes, lease_until, created_at, last_seen_at,
+            account, no_account) VALUES
+           ('phone-local', 'Studio iPhone', 'ios', 'local', NULL, '[\"control\",\"screen\"]', NULL, 1000, 5000, NULL, 0),
+           ('phone-account', 'Work iPad', 'ios', 'account', 'grant-7', '[\"control\"]', 9000000, 2000, NULL, 'user_abc', 0),
+           ('phone-signed-out', 'Guest Phone', 'android', 'local', NULL, '[\"screen\"]', NULL, 3000, 3500, NULL, 1),
+           ('legacy-odd', 'Zoë''s \"Mac\" 🖥', 'macos', 'account', 'g2', '[]', 1, 4000, 4001, 'user_xyz', 0);
+         INSERT INTO push_tickets(ticket, device_key, push_key, ctx, name, created_at) VALUES
+           ('pt1', 'phone-local', 'pk', 'local', 'Studio iPhone', 10), ('pt2', 'phone-account', NULL, NULL, 'Work iPad', 11);
+         INSERT INTO activity_tickets(ticket, bot_id, device_key, created_at) VALUES('at1', 'bot-1', 'phone-local', 12);";
+
+    const NOT_COMPUTERS_V16: [&str; 4] = ["phone-local", "phone-account", "phone-signed-out", "legacy-odd"];
+
+    /// `<not null> <default>` of the schema 17 column, one row per column of that name.
+    const AUTO_APPROVE_COLUMN: &str =
+        "SELECT \"notnull\" || ' ' || dflt_value FROM pragma_table_info('devices') WHERE name = 'auto_approve'";
+
+    fn texts(c: &Connection, sql: &str) -> Vec<String> {
+        let mut q = c.prepare(sql).unwrap();
+        q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    }
+
+    /// Every column a schema 16 host stored for each device and each of its tickets, as SQL literals in a fixed order.
+    fn device_data(c: &Connection) -> Vec<String> {
+        let devices = "SELECT 'device ' || quote(key) || ',' || quote(name) || ',' || quote(platform) || ','
+               || quote(source) || ',' || quote(grant_id) || ',' || quote(scopes) || ',' || quote(lease_until) || ','
+               || quote(created_at) || ',' || quote(last_seen_at) || ',' || quote(account) || ',' || quote(no_account)
+             FROM devices ORDER BY key";
+        let push = "SELECT 'push ' || quote(ticket) || ',' || quote(device_key) || ',' || quote(push_key) || ','
+               || quote(ctx) || ',' || quote(name) || ',' || quote(created_at) FROM push_tickets ORDER BY ticket";
+        let activity = "SELECT 'activity ' || quote(ticket) || ',' || quote(bot_id) || ',' || quote(device_key) || ','
+               || quote(created_at) FROM activity_tickets ORDER BY ticket";
+        [devices, push, activity].into_iter().flat_map(|sql| texts(c, sql)).collect()
+    }
+
+    /// A database a schema 16 host populated, closed: what it held, and the key of its one `node` Mac.
+    fn schema_16_with_devices(db: &Path) -> (Vec<String>, String) {
+        let mac = crate::remote::crypto::b64(&[7; 32]);
+        drop(Store::open(db).unwrap());
+        let c = Connection::open(db).unwrap();
+        c.execute_batch(DEVICES_V16).unwrap();
+        c.execute(
+            "INSERT INTO devices(key, name, platform, source, grant_id, scopes, lease_until, created_at, account, no_account)
+             VALUES(?1, 'Old Mac', 'macos', 'local', NULL, '[\"node\"]', NULL, 5000, NULL, 1)",
+            [&mac],
+        )
+        .unwrap();
+        let columns = texts(&c, "SELECT name FROM pragma_table_info('devices')");
+        assert!(!columns.iter().any(|name| name == "auto_approve"), "schema 16 has no such column: {columns:?}");
+        assert_eq!(texts(&c, "SELECT v FROM kv WHERE k = 'schema'"), ["16"]);
+        let before = device_data(&c);
+        assert_eq!(before.len(), 8, "5 devices, 2 push tickets and 1 Live Activity ticket to carry over: {before:?}");
+        (before, mac)
+    }
+
+    #[test]
+    fn a_populated_schema_16_database_keeps_every_device_with_always_allow_off_through_restarts() {
+        let db = temp_db();
+        let (before, mac) = schema_16_with_devices(&db);
+        for start in ["the upgrade", "a restart", "a second restart"] {
+            let s = Store::open(&db).unwrap();
+            assert_eq!(s.kv_get("schema").as_deref(), Some("17"), "{start}");
+            let c = s.db.locked();
+            assert_eq!(device_data(&c), before, "{start}: nothing a schema 16 host stored has changed");
+            assert_eq!(texts(&c, AUTO_APPROVE_COLUMN), ["1 0"], "{start}: one column, never null, off unless set");
+            let off = texts(&c, "SELECT key FROM devices WHERE auto_approve = 0 ORDER BY created_at");
+            drop(c);
+            assert_eq!(off, [NOT_COMPUTERS_V16.as_slice(), &[mac.as_str()]].concat(), "{start}: off for every device");
+            let devices = s.devices().unwrap();
+            assert_eq!(devices.len(), 5, "{start}");
+            for device in devices {
+                assert!(!s.device_auto_approve(&device.key), "{start}: {} has Always allow off", device.name);
+            }
+        }
+    }
+
+    #[test]
+    fn devices_from_schema_16_read_back_as_they_were_after_the_upgrade_and_a_restart() {
+        let db = temp_db();
+        let (_, mac) = schema_16_with_devices(&db);
+        drop(Store::open(&db).unwrap());
+        let s = Store::open(&db).unwrap();
+        let keys: Vec<String> = s.devices().unwrap().into_iter().map(|d| d.key).collect();
+        assert_eq!(keys, [NOT_COMPUTERS_V16.as_slice(), &[mac.as_str()]].concat(), "all five, oldest first");
+
+        let phone = s.device("phone-local").unwrap();
+        assert_eq!((phone.name.as_str(), phone.platform.as_str()), ("Studio iPhone", "ios"));
+        assert_eq!((phone.source, phone.grant_id, phone.lease_until), (DeviceSource::Local, None, None));
+        assert_eq!(phone.scopes, [Scope::Control, Scope::Screen]);
+        assert_eq!((phone.created_at, phone.last_seen_at), (1000, Some(5000)));
+        assert_eq!(phone.account, DeviceAccount::Unrecorded);
+
+        let pad = s.device("phone-account").unwrap();
+        assert_eq!((pad.name.as_str(), pad.platform.as_str()), ("Work iPad", "ios"));
+        assert_eq!((pad.source, pad.grant_id.as_deref()), (DeviceSource::Account, Some("grant-7")));
+        assert_eq!(pad.scopes, [Scope::Control]);
+        assert_eq!((pad.lease_until, pad.created_at, pad.last_seen_at), (Some(9_000_000), 2000, None));
+        assert_eq!(pad.account, DeviceAccount::Of("user_abc".into()));
+
+        let guest = s.device("phone-signed-out").unwrap();
+        assert_eq!((guest.name.as_str(), guest.platform.as_str()), ("Guest Phone", "android"));
+        assert_eq!((guest.source, guest.grant_id, guest.lease_until), (DeviceSource::Local, None, None));
+        assert_eq!(guest.scopes, [Scope::Screen]);
+        assert_eq!((guest.created_at, guest.last_seen_at), (3000, Some(3500)));
+        assert_eq!(guest.account, DeviceAccount::SignedOut);
+
+        let odd = s.device("legacy-odd").unwrap();
+        assert_eq!((odd.name.as_str(), odd.platform.as_str()), ("Zoë's \"Mac\" 🖥", "macos"));
+        assert_eq!((odd.source, odd.grant_id.as_deref()), (DeviceSource::Account, Some("g2")));
+        assert_eq!((odd.scopes.len(), odd.lease_until), (0, Some(1)));
+        assert_eq!((odd.created_at, odd.last_seen_at), (4000, Some(4001)));
+        assert_eq!(odd.account, DeviceAccount::Of("user_xyz".into()));
+
+        let computers = s.node_devices().unwrap();
+        let named: Vec<_> = computers.iter().map(|d| (d.name.as_str(), d.key.as_str())).collect();
+        assert_eq!(named, [("Old Mac", mac.as_str())]);
+        assert_eq!((computers[0].created_at, computers[0].last_seen_at), (5000, None));
+        assert_eq!(computers[0].account, DeviceAccount::SignedOut);
+        let tickets: Vec<_> = s.push_tickets().into_iter().map(|t| (t.ticket, t.push_key, t.ctx)).collect();
+        let pt1 = ("pt1".to_owned(), Some("pk".to_owned()), Some("local".to_owned()));
+        assert_eq!(tickets, [pt1, ("pt2".to_owned(), None, None)]);
+        assert_eq!(s.activity_tickets("bot-1"), ["at1"]);
+    }
+
+    /// Always allow is reset by enrolling again, Remove, Disconnect or its toggle (plan NB-003, decision 30), never by
+    /// a start: the schema 17 step runs once.
+    #[test]
+    fn always_allow_set_after_the_upgrade_stays_on_that_computer_alone_through_restarts() {
+        let db = temp_db();
+        let (before, mac) = schema_16_with_devices(&db);
+        let s = Store::open(&db).unwrap();
+        for phone in NOT_COMPUTERS_V16 {
+            let why = s.set_device_auto_approve(&node_target(phone), true).unwrap_err().to_string();
+            assert!(!why.is_empty() && !s.device_auto_approve(phone), "{phone} is no computer: {why}");
+        }
+        s.set_device_auto_approve(&node_target(&mac), true).unwrap();
+        assert!(s.device_auto_approve(&mac));
+        drop(s);
+        for start in ["a restart", "a second restart"] {
+            let s = Store::open(&db).unwrap();
+            assert!(s.device_auto_approve(&mac), "{start} keeps the owner's answer");
+            let c = s.db.locked();
+            assert_eq!(texts(&c, "SELECT key FROM devices WHERE auto_approve != 0"), [mac.as_str()], "{start}");
+            assert_eq!(device_data(&c), before, "{start}: and nothing else about any device has changed");
+        }
+        let s = Store::open(&db).unwrap();
+        s.set_device_auto_approve(&node_target(&mac), false).unwrap();
+        drop(s);
+        assert!(!Store::open(&db).unwrap().device_auto_approve(&mac), "turned off, it is off after a restart too");
     }
 }

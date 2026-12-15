@@ -167,6 +167,8 @@ const bridge: CodyncBridge = {
     setTraySummary() {},
     showWindow() {},
     onCommand: none,
+    devicePrompt: async () => null,
+    answerDevicePrompt() {},
     resetAllData: async () => {},
     setLaunchAtLogin: async () => false,
     appearance: async () => 'system',
@@ -177,9 +179,9 @@ const bridge: CodyncBridge = {
     openSettings() {},
     // A sign-in the user leaves: the caller stops quietly.
     authenticate: () => notice(null).then(() => Promise.reject(new Error(UNREACHABLE))),
-    screenAgentState: async () => ({ available: true, needsApproval: false, registered: true }),
-    setScreenAgent: () => notice({ needsApproval: false }),
-    syncScreenAgent: async () => ({ needsApproval: false }),
+    screenAgentState: async () => ({ available: true, registered: true }),
+    setScreenAgent: () => notice(undefined),
+    syncScreenAgent: async () => undefined,
   },
 }
 

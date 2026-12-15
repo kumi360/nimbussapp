@@ -2944,5 +2944,9 @@
   "Back in the message box to edit": "已放回輸入框，可以編輯",
   "Y edits": "Y 編輯",
   "E edits": "E 編輯",
-  "Update Codync on {host}: editing a queued message needs {version} or newer.": "請更新 {host} 上的 Codync：編輯排隊中的訊息需要 {version} 以上。"
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "請更新 {host} 上的 Codync：編輯排隊中的訊息需要 {version} 以上。",
+  "Enrolled Mac": "已登記的 Mac",
+  "ID {id}": "ID {id}",
+  "Always allow computer use": "始終允許操控電腦",
+  "To allow it, use Nimbus on {name} or a phone paired with Control.": "如需允許，請使用 {name} 上的 Nimbus 或以 Control 配對的手機。"
 }

@@ -3,6 +3,7 @@
 //! direct end-to-end encrypted channel phones use (see `channel`).
 
 mod bots;
+mod desktop_origin;
 pub mod devices;
 mod events;
 mod files;
@@ -15,6 +16,8 @@ mod network;
 mod remote;
 mod workflows;
 
+#[cfg(target_os = "macos")]
+pub use desktop_origin::serve as serve_desktop_origin;
 pub use events::{events_stream, term_events};
 pub use http::router;
 

@@ -91,6 +91,9 @@ impl Actor {
         crate::chat::work::reply::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
         self.mark_steering(&entry_id, true);
+        // Before the agent can read it: input the person didn't type leaves the turn no longer theirs alone, even if
+        // the agent later turns the steer down.
+        self.hub.computer_turns.join(&self.cfg.id, self.input_origin(&entry_id));
         tokio::spawn(async move {
             let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
             let outcome = answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")));

@@ -27,7 +27,14 @@
 //!   - `close {session}`, `closeAll {}`
 //!   - `focusedField {pid?}` → `{app, pid, url?, secure}`: the focused control of that app (the
 //!     frontmost one by default), for `type_login`
-//!   - macOS: `driver {}` → `{socket}`: starts the computer-use driver if it isn't running
+//!   - macOS (`agent_desktop.rs`): `deviceBegin {holder, name}` → `{visible}` shows the holder's badge (the 2 s
+//!     warning first, replacing another holder's; hidden after 30 s idle); `deviceEnd {holder}`;
+//!     `computer {holder, bot, name, arguments, timeoutMs, driver?, menu?}` → the driver's MCP result plus
+//!     `nimbusDriver` (the driver session that served it), refused without that holder's visible badge, and a ref
+//!     action (`driver`, required for `desktop_click` / `desktop_set_value`) refused in any other driver session; a
+//!     menubar read adds `nimbusTarget {pid}` only when bound to one running process, and `menu {kind: "new" |
+//!     "quit", app?, pid?}` (`quit` refused for the frontmost pid) adds `nimbusFrontmost {before, after}`;
+//!     `cancelComputer {request}`
 //!   - Linux, for bots on desktops the driver doesn't support (`helper_tools.rs`):
 //!     `screenshot {display, width, height}` → `{data}` (base64 JPEG, exactly that size);
 //!     `input {display, event}` → `{}` (display points); `uiTree {display}` → `{app, tree}`;
@@ -37,17 +44,27 @@
 //! (`input-fast` unordered for moves and scrolls, `input` reliable): `move`, `click`, `drag`, `scroll`,
 //! `text`, `key` in display points, plus `down`/`up` for touch drags and `clipboard {text}`.
 
+mod agent_desktop;
 mod computer;
+#[cfg(not(target_os = "macos"))]
 mod cua;
 mod helper;
 #[cfg(target_os = "linux")]
 mod helper_tools;
 mod lock;
+#[cfg(target_os = "macos")]
+pub(crate) mod mac_peer;
+#[cfg(target_os = "macos")]
+mod node;
 mod permissions;
 mod protocol;
 #[cfg_attr(all(windows, not(test)), expect(dead_code, reason = "Windows has no screen helper to report stats yet"))]
 mod quality;
+#[cfg(target_os = "macos")]
+mod refs;
 mod signaling;
+#[cfg(target_os = "macos")]
+mod stops;
 mod viewer;
 
 pub use computer::{computer, computer_tools, read_only as computer_tool_reads};
@@ -55,6 +72,8 @@ pub use helper::serve_helpers;
 #[cfg(target_os = "linux")]
 pub use helper::supervise_linux_helper;
 pub use lock::WAIT;
+#[cfg(target_os = "macos")]
+pub use node::device_node;
 pub use viewer::{IceConfig, watch_viewer};
 
 use crate::LockExt;
@@ -81,6 +100,13 @@ struct Control {
     user: Option<String>,
     /// The session using the computer: the computer lock (`lock.rs`).
     agent: Option<lock::Holder>,
+    /// The holder whose "using this computer" badge shows, and its last step: one per holder, cleared when it
+    /// ends or after [`lock::BADGE_IDLE`] without a step.
+    #[cfg(target_os = "macos")]
+    badge: Option<(String, std::time::Instant)>,
+    /// Holders stopped before their turn ended (the user's Stop, a server's cancel): they take the computer no more.
+    #[cfg(target_os = "macos")]
+    stops: stops::Stops,
 }
 
 #[derive(PartialEq, Eq)]
@@ -174,11 +200,17 @@ pub struct Screen {
     sessions: Mutex<HashMap<String, Viewer>>,
     /// Sessions that ended, until `watch_viewer` reports them.
     ended: Mutex<HashMap<String, EndedViewer>>,
+    #[cfg(not(target_os = "macos"))]
     driver: cua::Driver,
     #[cfg_attr(windows, expect(dead_code, reason = "Windows has no screen helper yet"))]
     next_link: AtomicU64,
     #[cfg_attr(windows, expect(dead_code, reason = "Windows has no screen helper yet"))]
     helper_generation: watch::Sender<u64>,
+    /// Random per `Screen`: with the helper link's id, what voids every ref on a restart.
+    #[cfg(target_os = "macos")]
+    ref_base: String,
+    #[cfg(target_os = "macos")]
+    refs: Mutex<refs::Refs>,
 }
 
 impl Screen {
@@ -192,10 +224,21 @@ impl Screen {
             control: Mutex::default(),
             sessions: Mutex::default(),
             ended: Mutex::default(),
+            #[cfg(not(target_os = "macos"))]
             driver: cua::Driver::default(),
             next_link: AtomicU64::new(1),
             helper_generation,
+            #[cfg(target_os = "macos")]
+            ref_base: uuid::Uuid::new_v4().simple().to_string(),
+            #[cfg(target_os = "macos")]
+            refs: Mutex::default(),
         }
+    }
+
+    /// The refs' generation on helper link `link`: a new link or a new `Screen` voids every ref.
+    #[cfg(target_os = "macos")]
+    fn generation(&self, link: u64) -> String {
+        format!("{}:{link}", self.ref_base)
     }
 
     pub fn load_enabled(store: &crate::store::Store) -> Option<bool> {
@@ -221,6 +264,7 @@ impl Screen {
         let c = self.control.locked();
         json!({
             "enabled": self.enabled(),
+            "checkedAt": st.checked_at,
             "connected": connected,
             "platform": st.platform,
             "permissionApp": st.permission_app,

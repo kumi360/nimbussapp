@@ -6,9 +6,10 @@ export function isSSHConnecting(status: SSHStatus): boolean {
   return status.kind === 'connecting' || status.kind === 'retrying' || status.kind === 'installing'
 }
 
-/** Saved remote computers keep their status and recovery controls reachable. */
+/** Saved remote computers keep their status and recovery controls reachable. A device-role Mac has no host to
+ *  set up, so its shell always shows the server computers (and how to add one). */
 export function showsChat(host: HostState['kind'], computers: number, ssh: SSHState): boolean {
-  return host === 'running' || computers > 0 || ssh.profiles.length > 0
+  return host === 'running' || host === 'device' || computers > 0 || ssh.profiles.length > 0
 }
 
 /** Statuses here belong to profiles that have not attached a computer yet. */

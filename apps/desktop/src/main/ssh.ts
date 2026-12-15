@@ -1,9 +1,9 @@
-import { identity } from './environment'
+import { identity, profileDir } from './environment'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, promises as fs, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { dataDir } from './host-controller'
 import { type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
@@ -34,13 +34,25 @@ function freeLocalPort(): Promise<number | null> {
   })
 }
 
-async function healthOf(baseURL: string): Promise<{ computerId?: string } | null> {
+interface Health {
+  computerId?: string
+  nodeProtocol?: unknown
+}
+
+async function healthOf(baseURL: string): Promise<Health | null> {
   try {
     const res = await fetch(`${baseURL}/health`, { signal: AbortSignal.timeout(1000) })
-    return res.ok ? ((await res.json()) as { computerId?: string }) : null
+    return res.ok ? ((await res.json()) as Health) : null
   } catch {
     return null
   }
+}
+
+/** `SSHAttachment.nodeProtocol`: a positive integer or null as the server said it; anything else is left out. */
+function nodeProtocolOf(health: Health): Pick<SSHAttachment, 'nodeProtocol'> {
+  const value = health.nodeProtocol
+  if (value === null) return { nodeProtocol: null }
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? { nodeProtocol: value } : {}
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -56,7 +68,7 @@ interface Token {
 const signInRefused = (p: SSHProfile) =>
   sshMessage("{name} refused the key. Codync signs in with an SSH key (ssh-agent or the key file) and can't type a password or passphrase; make `ssh {name}` work in Terminal without prompting, then connect again.", { name: p.host })
 
-class SSHComputers {
+export class SSHComputers {
   profiles: SSHProfile[] = []
   private status = new Map<string, SSHStatus>()
   private attachments = new Map<string, SSHAttachment>()
@@ -299,7 +311,7 @@ class SSHComputers {
       const { child, tail } = tunnel
       const alive = () => child.exitCode === null && child.signalCode === null
       const baseURL = `http://127.0.0.1:${port}`
-      let health: { computerId?: string } | null = null
+      let health: Health | null = null
       for (let i = 0; i < 60 && alive() && !token.cancelled; i++) {
         health = await healthOf(baseURL)
         if (health) break
@@ -340,6 +352,7 @@ class SSHComputers {
         computer: { id: info.computerId, name: info.name, signKey: info.signKey, boxKey: info.boxKey ?? null },
         baseURL,
         token: info.token,
+        ...nodeProtocolOf(health),
       })
       show({ kind: 'connected', localPort: port })
       return { kind: 'attached' }
@@ -412,14 +425,17 @@ class SSHComputers {
   }
 
   private persist() {
-    void fs.mkdir(app.getPath('userData'), { recursive: true }).then(() => fs.writeFile(this.file, JSON.stringify(this.profiles)))
+    void fs.mkdir(dirname(this.file), { recursive: true }).then(() => fs.writeFile(this.file, JSON.stringify(this.profiles)))
   }
 }
 
-/** SSH computers for every window: `ssh:*` handlers, `ssh:change` events, tunnels stopped on quit. */
-export function registerSSH(getWindows: () => BrowserWindow[], track: (event: AnalyticsEvent) => void) {
-  const ssh = new SSHComputers(join(app.getPath('userData'), 'ssh-profiles.json'), (state) => {
+/** SSH computers for every window: `ssh:*` handlers, `ssh:change` events, tunnels stopped on quit. The profiles live
+ *  in the installation's profile folder (`profileDir`), so a device-role Mac keeps the management servers it had.
+ *  `changed` also hears each state (the device role's enrollment offer); the one instance is returned for reuse. */
+export function registerSSH(getWindows: () => BrowserWindow[], track: (event: AnalyticsEvent) => void, changed?: (state: SSHState) => void) {
+  const ssh = new SSHComputers(join(profileDir, 'ssh-profiles.json'), (state) => {
     for (const w of getWindows()) if (!w.isDestroyed()) w.webContents.send('ssh:change', state)
+    changed?.(state)
   }, track)
   ipcMain.handle('ssh:state', () => ssh.state)
   ipcMain.handle('ssh:save', (_e, profile: SSHProfile) => ssh.save(profile))
@@ -435,4 +451,5 @@ export function registerSSH(getWindows: () => BrowserWindow[], track: (event: An
   // ssh children outlive the app unless stopped.
   app.on('will-quit', () => ssh.disconnectAll())
   void ssh.connectAll()
+  return ssh
 }

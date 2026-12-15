@@ -10,6 +10,7 @@ use crate::chat::decision::{self, Asker, Expiry, Via};
 use crate::chat::replies;
 use crate::chat::work::external::StartedBy;
 use crate::hub::BotStatus;
+use crate::hub::computer_turns::TurnOrigin;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow, ensure};
@@ -241,6 +242,13 @@ impl Actor {
         }
         .ok_or_else(|| anyhow!("couldn't save the user's choice"))?;
         let asked = self.asked.remove(id).ok_or_else(|| anyhow!("the card stopped waiting"))?;
+        // Before the agent reads the answer: only a reply the person typed in this chat keeps the turn theirs; a
+        // pressed option, an outside app's pick or anything else leaves it no longer theirs alone.
+        let origin = match (typed, by) {
+            (Some(entry), None) => self.input_origin(&entry.id),
+            _ => TurnOrigin::Other,
+        };
+        self.hub.computer_turns.join(&self.cfg.id, origin);
         if asked.reply.send(Ok(answer.clone())).is_err() {
             decision::expire(&self.hub, id);
             data["status"] = "failed".into();

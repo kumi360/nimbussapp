@@ -16,7 +16,7 @@ const fs = {
 }
 const calls: string[] = []
 const safeStorage = { isEncryptionAvailable: () => false }
-const sealedFile = loadMainModule<typeof import('../main/sealed-file.ts')>('sealed-file', { 'node:fs': { promises: fs }, 'node:path': path, electron: { safeStorage } }, { Buffer })
+const sealedFile = loadMainModule<typeof import('../main/sealed-file.ts')>('sealed-file', { 'node:crypto': crypto, 'node:fs': { promises: fs }, 'node:path': path, electron: { safeStorage } }, { Buffer })
 const { revokeThisDevice, dropDeviceKey } = loadMainModule<typeof import('../main/cloud.ts')>('cloud', {
   'node:crypto': crypto, 'node:fs': { promises: fs }, 'node:path': path,
   electron: { app: { getPath: () => '/data', getVersion: () => '2.0.0' }, ipcMain: {} },

@@ -3,13 +3,21 @@
 #   build/native/codync-host        the host for this platform (macOS: universal)
 #   build/native/codync-host.exe    Windows: the host, and codync-hostw.exe that runs it at sign-in
 #   build/native/codync-speech      macOS on-device speech helper
-#   build/native/CodyncScreen.app   macOS screen helper (Xcode `Screen` target, with cua-driver inside)
+#   build/native/nimbus-screen      macOS screen helper (Xcode `Screen` tool)
 #   build/native/cua-driver.exe     Windows: the computer-use driver and its UI Automation helper
 beforePack: tools/verify-build.cjs
 afterPack: tools/windows-archive.cjs
 appId: app.nimbus.mac
 productName: Nimbus
 copyright: ""
+# The host takes this app's signature as the person's own chat sends (host `api::desktop_origin`): no other code may
+# run as it, through ELECTRON_RUN_AS_NODE, NODE_OPTIONS or a Node inspector.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  # Flipping a fuse edits the Electron binary: an unsigned local package still launches on Apple silicon.
+  resetAdHocDarwinSignature: true
 directories:
   output: dist
   buildResources: resources
@@ -38,9 +46,6 @@ mac:
   # Signing and notarization are performed externally by the release signer (Dax).
   identity: null
   notarize: false
-  # The computer-use driver keeps its maker's Developer ID signature (packaging/cua-driver).
-  signIgnore:
-    - NimbusScreen\.app/Contents/Helpers/cua-driver$
   entitlements: resources/entitlements.mac.plist
   entitlementsInherit: resources/entitlements.mac.plist
   extendInfo:
@@ -54,12 +59,18 @@ mac:
       to: codync-host
     - from: build/native/codync-speech
       to: codync-speech
+    - from: ../../packaging/agent-desktop
+      to: agent-desktop
+      filter: [LICENSE, provenance.json]
   extraFiles:
-    # Registered with SMAppService.agent when Remote screen is turned on.
-    - from: build/native/NimbusScreen.app
-      to: Library/LoginItems/NimbusScreen.app
-    - from: resources/mac/app.nimbus.mac.screen.plist
-      to: Library/LaunchAgents/app.nimbus.mac.screen.plist
+    - from: build/native/nimbus-screen
+      to: Helpers/nimbus-screen
+    - from: build/native/agent-desktop
+      to: Helpers/agent-desktop
+    - from: build/native/agent-desktop-macos-helper
+      to: Helpers/agent-desktop-macos-helper
+    - from: build/native/WebRTC.framework
+      to: Frameworks/WebRTC.framework
 dmg:
   artifactName: nimbus-macos.dmg
   background: build/dmg-background.tiff

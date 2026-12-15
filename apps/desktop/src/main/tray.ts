@@ -19,6 +19,8 @@ interface Deps {
   host: HostController
   updates: Updates
   island: Island
+  /** The device role's own items: the servers using this Mac and how to let another one (`device/runtime.ts`). */
+  device?: { items: () => Electron.MenuItemConstructorOptions[] }
 }
 
 const resources = () => (app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'))
@@ -121,6 +123,8 @@ export class Tray {
         items.push({ label: this.tr('Open log'), icon: this.symbol('list.bullet.rectangle'), click: () => void shell.openPath(host.logPath) })
         break
       case 'running':
+      // A device-role Mac shows its servers' bots the same way; it has no host of its own to manage.
+      case 'device':
         if (s?.approval) {
           items.push({ label: this.tr('Review access request from {name}…').replaceAll('{name}', s.approval), icon: this.symbol('person.crop.circle.badge.checkmark'), click: () => send({ kind: 'reviewApprovals' }) })
           items.push({ type: 'separator' })
@@ -143,6 +147,8 @@ export class Tray {
         if (s?.usage.length) items.push({ type: 'separator' }, ...this.usageItems(usageRows(s.usage, this.tr('Usage limits'))))
         break
     }
+    const device = this.deps.device?.items() ?? []
+    if (device.length) items.push({ type: 'separator' }, ...device)
 
     items.push({ type: 'separator' })
     // Settings and Quit close the menu as a pair; the version lives in Settings → Updates.
@@ -251,6 +257,14 @@ export class Tray {
       ...(islandSupported ? [{ label: this.tr(islandLabel(process.platform)), type: 'checkbox' as const, checked: island.enabled, click: () => island.setEnabled(!island.enabled) }] : []),
       { type: 'separator' },
       { label: this.tr('Updates'), submenu: this.updatesMenu() },
+      // A device-role Mac has no host to restart, log or uninstall, and nothing here may reset its data.
+      ...(host.state.kind === 'device' ? [] : this.hostItems()),
+    ]
+  }
+
+  private hostItems(): Electron.MenuItemConstructorOptions[] {
+    const { host, send } = this.deps
+    return [
       { type: 'separator' },
       { label: this.tr('Restart host'), click: () => host.restart() },
       { label: this.tr('Open log'), click: () => void shell.openPath(host.logPath) },

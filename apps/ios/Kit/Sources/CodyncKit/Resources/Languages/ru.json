@@ -2944,5 +2944,9 @@
   "Back in the message box to edit": "Возвращено в поле ввода для редактирования",
   "Y edits": "Y — изменить",
   "E edits": "E — изменить",
-  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Обновите Codync на {host}: для редактирования сообщения в очереди нужна версия {version} или новее."
+  "Update Codync on {host}: editing a queued message needs {version} or newer.": "Обновите Codync на {host}: для редактирования сообщения в очереди нужна версия {version} или новее.",
+  "Enrolled Mac": "Зарегистрированный Mac",
+  "ID {id}": "ID {id}",
+  "Always allow computer use": "Всегда разрешать управление компьютером",
+  "To allow it, use Nimbus on {name} or a phone paired with Control.": "Чтобы разрешить, используйте Nimbus на {name} или телефон, сопряжённый с Control."
 }

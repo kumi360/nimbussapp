@@ -180,6 +180,8 @@ const bridge: CodyncBridge = {
     setTraySummary: (summary: TraySummary) => ipcRenderer.send('app:traySummary', summary),
     showWindow: () => ipcRenderer.send('app:showWindow'),
     onCommand: (cb: (c: WindowCommand) => void) => listen('app:command', cb),
+    devicePrompt: () => ipcRenderer.invoke('device:prompt'),
+    answerDevicePrompt: (token, yes) => ipcRenderer.send('device:answer', token, yes),
     resetAllData: () => ipcRenderer.invoke('app:resetAllData'),
     setLaunchAtLogin: (on) => ipcRenderer.invoke('app:setLaunchAtLogin', on),
     appearance: () => ipcRenderer.invoke('app:appearance'),

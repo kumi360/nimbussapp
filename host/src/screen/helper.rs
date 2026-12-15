@@ -31,8 +31,39 @@ pub(super) struct Link {
     pub(super) next_id: AtomicI64,
 }
 
+pub(super) type Reply = (i64, oneshot::Receiver<Result<Value, String>>);
+
+/// How long the helper has to confirm it stopped a computer action before its connection is dropped (which stops
+/// everything it runs).
+#[cfg(target_os = "macos")]
+const HALT: Duration = Duration::from_secs(3);
+
+/// The helper didn't confirm a stop within [`HALT`]: whoever holds the screen drops its connection
+/// ([`Screen::cut_link`]).
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub(super) struct Unresponsive;
+
+#[cfg(target_os = "macos")]
+impl std::fmt::Display for Unresponsive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "The screen helper didn't stop the computer action in time, so it was disconnected; the outcome is \
+             unknown. Re-read the window before acting.",
+        )
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl std::error::Error for Unresponsive {}
+
 impl Link {
     pub(super) async fn request(&self, method: &str, params: Value) -> Result<Value> {
+        let reply = self.send_request(method, &params)?;
+        self.answer(method, reply).await
+    }
+
+    pub(super) fn send_request(&self, method: &str, params: &Value) -> Result<Reply> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.locked().insert(id, tx);
@@ -41,6 +72,10 @@ impl Link {
             self.pending.locked().remove(&id);
             bail!("the screen helper disconnected");
         }
+        Ok((id, rx))
+    }
+
+    pub(super) async fn answer(&self, method: &str, (id, rx): Reply) -> Result<Value> {
         // Permission dialogs wait for a person; normal helper calls should still fail quickly.
         let timeout = if method == "requestPermission" { Duration::from_mins(2) } else { HELPER_TIMEOUT };
         match tokio::time::timeout(timeout, rx).await {
@@ -49,9 +84,45 @@ impl Link {
             Ok(Err(_)) => bail!("the screen helper disconnected"),
             Err(_) => {
                 self.pending.locked().remove(&id);
+                #[cfg(target_os = "macos")]
+                if method == "computer" {
+                    // Retain the caller's lock until the same peer has cancelled, disconnected or was found
+                    // unresponsive (`Unresponsive`: the caller cuts it off).
+                    self.confirm_stop(self.send_request("cancelComputer", &json!({"request":id}))?).await?;
+                }
                 bail!("the screen helper didn't answer `{method}` in time")
             }
         }
+    }
+
+    /// Waits at most [`HALT`] for the helper to confirm a stop; past it, [`Unresponsive`].
+    #[cfg(target_os = "macos")]
+    pub(super) async fn confirm_stop(&self, (id, rx): Reply) -> Result<()> {
+        match tokio::time::timeout(HALT, rx).await {
+            Ok(Ok(Ok(_))) => Ok(()),
+            Ok(Ok(Err(message))) => Err(anyhow!(message)),
+            Ok(Err(_)) => bail!("the screen helper disconnected"),
+            Err(_) => {
+                self.pending.locked().remove(&id);
+                Err(Unresponsive.into())
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Screen {
+    /// Drops helper link `id` while it is the current one: the helper stops everything it runs when it loses us
+    /// (driver, badge, viewers), and its next connection is a new generation (every ref void).
+    pub(super) fn cut_link(&self, id: u64) {
+        self.helper_generation.send_if_modified(|current| {
+            let cut = *current == id;
+            if cut {
+                // Link ids start at 1: no link is 0.
+                *current = 0;
+            }
+            cut
+        });
     }
 }
 
@@ -81,6 +152,11 @@ pub async fn serve_helpers(screen: Arc<Screen>) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
+                #[cfg(target_os = "macos")]
+                if let Err(error) = super::mac_peer::verify(&stream) {
+                    tracing::warn!(error = format!("{error:#}"), "rejected screen peer");
+                    continue;
+                }
                 failing = false;
                 tokio::spawn(run_link(screen.clone(), stream));
             }
@@ -246,6 +322,14 @@ async fn run_link(screen: Arc<Screen>, stream: UnixStream) {
         if current.as_ref().is_none_or(|current| current.id != link.id) {
             break;
         }
+        #[cfg(target_os = "macos")]
+        if msg["method"] == "computerStopped" {
+            // Applied before the reply to the action it interrupted (the helper sends it first), so that step reads
+            // as stopped. It releases the lock and hides the badge, which take the link: let it go first.
+            drop(current);
+            screen.computer_stopped(&msg["params"]);
+            continue;
+        }
         let announce = handle_message(&screen, &link, &msg);
         drop(current);
         if announce {
@@ -285,8 +369,16 @@ fn handle_message(screen: &Arc<Screen>, link: &Arc<Link>, msg: &Value) -> bool {
         }
         (Some("status"), _) => match serde_json::from_value::<HelperStatus>(msg["params"].clone()) {
             Ok(st) => {
-                *screen.status.locked() = st;
-                true
+                let mut previous = screen.status.locked();
+                let changed = previous.checked_at.is_none()
+                    || previous.platform != st.platform
+                    || previous.input != st.input
+                    || previous.capture != st.capture
+                    || previous.displays != st.displays
+                    || previous.trickle != st.trickle
+                    || previous.permission_app != st.permission_app;
+                *previous = st;
+                changed
             }
             Err(error) => {
                 tracing::warn!(error = format!("{error:#}"), "bad status from the screen helper");

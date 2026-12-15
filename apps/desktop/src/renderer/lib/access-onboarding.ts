@@ -5,7 +5,7 @@ import { trNow } from './tr-now.ts'
 export function accessPageReady(page: AccessPage, step: ComputerAccessStep, screen: ScreenState | null): boolean {
   if (!screen || step === 'host' || step === 'unavailable') return false
   switch (page) {
-    case 'helper': return screen.enabled && screen.connected && !['enable', 'helper', 'background'].includes(step)
+    case 'helper': return screen.enabled && screen.connected && !['enable', 'helper'].includes(step)
     case 'capture': return screen.capture
     case 'input': return screen.input
     case 'portal': return screen.capture && screen.input
@@ -27,10 +27,6 @@ export function resumedPage(pages: AccessPage[], saved: AccessPage, step: Comput
 /** Only list permissions that can actually be granted on this desktop. */
 export function accessPages(platform: string): { id: AccessPage; label: string }[] {
   if (platform === 'win32') return [{ id: 'control', label: trNow('Computer control') }]
-  return [
-    { id: 'helper', label: 'Nimbus Screen' },
-    ...(platform === 'darwin'
-      ? [{ id: 'capture' as const, label: 'Screen recording' }, { id: 'input' as const, label: 'Control apps' }]
-      : [{ id: 'portal' as const, label: 'Screen sharing & control' }]),
-  ]
+  if (platform === 'darwin') return [{ id: 'capture', label: 'Screen recording' }, { id: 'input', label: 'Control apps' }]
+  return [{ id: 'helper', label: 'Nimbus Screen' }, { id: 'portal', label: 'Screen sharing & control' }]
 }

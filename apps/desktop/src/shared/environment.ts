@@ -17,7 +17,6 @@ export function environmentProfile(environment: 'main' | 'dev') {
     windowsService: dev ? 'NimbusDevHost' : 'NimbusHost',
     supervisor: dev ? 'codync-dev-hostw.exe' : 'codync-hostw.exe',
     screenLabel: dev ? 'app.nimbus.mac.dev.screen' : 'app.nimbus.mac.screen',
-    screenName: dev ? 'NimbusDevScreen' : 'NimbusScreen',
     releaseUpdates: false,
   }
 }

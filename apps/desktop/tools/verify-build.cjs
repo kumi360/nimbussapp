@@ -26,14 +26,10 @@ module.exports = async (context) => {
   if (config.environment !== expected) throw new Error(`Packaging ${expected} with ${config.environment} account config; run the matching dist script.`)
   if (context.electronPlatformName === 'darwin') {
     // electron-builder skips a missing extraResources file without a word.
-    for (const name of ['codync-host', 'codync-speech']) {
+    for (const name of ['codync-host', 'codync-speech', 'nimbus-screen', 'agent-desktop', 'agent-desktop-macos-helper', 'WebRTC.framework/WebRTC']) {
       if (!existsSync(join(context.packager.projectDir, 'build/native', name))) {
         throw new Error(`The macOS build is missing ${name}; run the matching dist script.`)
       }
-    }
-    const screenApp = expected === 'dev' ? 'NimbusDevScreen.app' : 'NimbusScreen.app'
-    if (!existsSync(join(context.packager.projectDir, 'build/native', screenApp))) {
-      throw new Error(`The macOS build is missing ${screenApp}; run the matching dist script.`)
     }
     const symbols = join(context.packager.projectDir, 'out/renderer/symbols')
     const manifest = JSON.parse(readFileSync(join(symbols, 'manifest.json'), 'utf8'))

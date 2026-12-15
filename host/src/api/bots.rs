@@ -3,6 +3,7 @@
 use super::devices::Caller;
 use super::str_arg;
 use crate::agent::bot::Cmd;
+use crate::chat::calls::tools;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
@@ -66,6 +67,28 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
     })
     .await??;
     Ok(json!({}))
+}
+
+/// Whether a chat `send` is the person's own in the bot's chat: a Control device's composer, or this computer's signed
+/// Nimbus app over `desktop.sock` (`desktop_origin`). A bearer-token caller (the `codync-host send` CLI, scripts,
+/// agents) never is, whatever its body says. A voice call's words never are (`send` checks `call` first).
+fn typed_by_person(caller: &Caller) -> bool {
+    match caller {
+        Caller::Device { scopes, .. } => scopes.contains(&crate::store::Scope::Control),
+        Caller::Local => super::desktop_origin::signed_desktop(),
+        Caller::Pairing { .. } => false,
+    }
+}
+
+/// Allowing a step on another Mac (Allow once or Always allow on a card marked `computer`, whatever the mark holds)
+/// is the person's own answer only ([`typed_by_person`]): a bearer token (the CLI, scripts, agents, a remote SSH
+/// management connection) may deny or dismiss the card, never allow it. A voice call answers through
+/// `chat::calls::tools` (`callTool`), under the same rule for its caller, and never offers Always on it.
+fn check_computer_grant(caller: &Caller, card: &Value, option_id: Option<&str>) -> Result<()> {
+    if tools::allows_computer_use(card, option_id) && !typed_by_person(caller) {
+        bail!(tools::PERSON_ONLY);
+    }
+    Ok(())
 }
 
 pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
@@ -477,6 +500,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             if let Some(call) = b["call"].as_str() {
                 data["call"] = crate::chat::calls::checked(call)?.into();
                 crate::chat::calls::heard(hub, bot, call, caller.device_key())?;
+            } else if typed_by_person(caller) {
+                // Stamped here only, at write time: the turn it starts is the person's own (`TurnOrigin::Person`).
+                data["author"] = "person".into();
             }
             json!({"entry": crate::chat::messages::post(hub, &row.config, data)?})
         }
@@ -499,10 +525,16 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         // say.
         "startCall" => crate::chat::calls::start(hub, &b, caller.device_key()).await?,
         // `lines`: what was said on the call that the app hadn't sent yet, which the tool may hand on.
+        // Whoever holds the call's id may run its tools; only the person's own app may allow computer use with them.
         "callTool" => {
             let call = crate::chat::calls::checked(str_arg(&b, "callId")?)?;
-            let result = crate::chat::calls::tools::call(hub, call, str_arg(&b, "name")?, &b["arguments"], &b["lines"]);
-            json!({"result": result.await})
+            let (name, args, lines) = (str_arg(&b, "name")?, &b["arguments"], &b["lines"]);
+            let result = if typed_by_person(caller) {
+                tools::call_by_person(hub, call, name, args, lines).await
+            } else {
+                tools::call(hub, call, name, args, lines).await
+            };
+            json!({"result": result})
         }
         "callLines" => {
             crate::chat::calls::add_lines(hub, crate::chat::calls::checked(str_arg(&b, "callId")?)?, &b["lines"])?;
@@ -668,9 +700,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let entry_id = str_arg(&b, "entryId")?;
             let e = hub.store.entry(entry_id).ok_or_else(|| anyhow!("unknown card"))?;
             let option_id = b["optionId"].as_str().map(str::to_owned);
+            check_computer_grant(caller, &e.data, option_id.as_deref())?;
             hub.send_cmd(&work::card_actor(&e), Cmd::Permission { entry_id: entry_id.to_owned(), option_id })?;
             json!({})
         }
         _ => return Ok(ControlFlow::Continue(b)),
     }))
 }
+
+#[cfg(test)]
+#[path = "bots_tests.rs"]
+mod origin_tests;

@@ -50,8 +50,6 @@ export class AppModel extends Observable {
   selection: BotRef | null = null
   refreshing = false
   lastError: string | null = null
-  /** Codync Screen waits for the user to allow it in System Settings → Login Items. */
-  screenNeedsApproval = false
   screenError: string | null = null
   /** The computer whose screen is open in the viewer (another computer: this one's screen is right here). */
   screenComputer: string | null = null
@@ -294,7 +292,7 @@ export class AppModel extends Observable {
     const local = this.local
     if (!local) return
     try {
-      this.screenNeedsApproval = (await window.codync.app.setScreenAgent(on)).needsApproval
+      await window.codync.app.setScreenAgent(on)
       await local.setScreenEnabled(on)
       this.screenError = null
     } catch (error) {
@@ -303,12 +301,11 @@ export class AppModel extends Observable {
     this.changed()
   }
 
-  /** Once per launch, keeps the agent registered while the host has Remote screen on. */
+  /** Once per launch, resumes previously enabled computer access while the host has Remote screen on. */
   private syncScreen(store: BotStore) {
     if (this.screenSynced || !store.screen) return
     this.screenSynced = true
-    void window.codync.app.syncScreenAgent(store.screen.enabled).then((r) => {
-      this.screenNeedsApproval = r.needsApproval
+    void window.codync.app.syncScreenAgent(store.screen.enabled).then(() => {
       this.changed()
     }).catch((error: unknown) => {
       this.screenError = error instanceof Error ? error.message : String(error)

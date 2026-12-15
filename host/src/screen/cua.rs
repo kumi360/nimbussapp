@@ -1,12 +1,4 @@
-//! The computer-use driver bots act through: cua-driver (MIT, <https://github.com/trycua/cua>),
-//! pinned in `packaging/cua-driver/driver.json` and shipped beside the host (macOS: inside
-//! Codync Screen). It works on apps in the background, by accessibility element where it can.
-//!
-//! One daemon serves every bot, started on first use and stopped with whoever started it. On
-//! macOS Codync Screen starts it (`driver` request), so macOS counts its Accessibility and
-//! Screen Recording use as Codync Screen's and the grants the user gave stay the only ones; on
-//! Windows and Linux the host starts it. Requests use the daemon's line protocol: one JSON object
-//! per line, `{method: "call", name, args, session_id, client_kind}` → `{ok, result | error}`.
+//! Computer driver for Linux and Windows. macOS uses agent_desktop.rs.
 
 use super::Screen;
 use anyhow::{Context, Result, anyhow, bail};
@@ -130,19 +122,10 @@ async fn exchange(stream: impl AsyncRead + AsyncWrite + Unpin, body: &Value) -> 
 /// Starts the daemon when needed and says where it listens.
 #[derive(Default)]
 pub(super) struct Driver {
-    #[cfg(not(target_os = "macos"))]
     daemon: tokio::sync::Mutex<Option<(tokio::process::Child, String)>>,
 }
 
 impl Driver {
-    /// macOS: Codync Screen runs the daemon, so its grants are the ones that count.
-    #[cfg(target_os = "macos")]
-    async fn endpoint(&self, screen: &Screen) -> Result<String> {
-        let res = screen.link()?.request("driver", json!({})).await?;
-        res["socket"].as_str().map(str::to_owned).context("Codync Screen didn't start the computer-use driver")
-    }
-
-    #[cfg(not(target_os = "macos"))]
     async fn endpoint(&self, _screen: &Screen) -> Result<String> {
         let mut daemon = self.daemon.lock().await;
         if let Some((child, endpoint)) = daemon.as_mut()
@@ -158,7 +141,6 @@ impl Driver {
 }
 
 /// The driver installed beside the host (`packaging/cua-driver/fetch.mjs`).
-#[cfg(not(target_os = "macos"))]
 pub(super) fn executable() -> Option<std::path::PathBuf> {
     let name = if cfg!(windows) { "cua-driver.exe" } else { "cua-driver" };
     std::env::current_exe().ok()?.parent().map(|dir| dir.join(name)).filter(|p| p.is_file())
@@ -193,7 +175,6 @@ fn x_display() -> Option<String> {
 
 /// Spawns `cua-driver serve` and waits until it listens. It exits when the host does: its stdin
 /// closes then (`CUA_DRIVER_PARENT_LIVENESS_STDIN`), crash or not.
-#[cfg(not(target_os = "macos"))]
 async fn start() -> Result<(tokio::process::Child, String)> {
     let exe = executable().context("The computer-use driver isn't installed next to codync-host. Reinstall Codync.")?;
     #[cfg(windows)]

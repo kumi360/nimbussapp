@@ -26,7 +26,11 @@ export function HostStateView({ compact = false }: { compact?: boolean }) {
     }
     case 'failed':
       return <FailedHost compact={compact} message={state.message} />
-    default:
+    case 'device':
+      // No host on this Mac, so nothing to install or restart: chats live on the servers it connects to.
+      return <EmptyState compact={compact} icon="desktopcomputer" title="No server connected" message="Connect a Nimbus server from Settings to see its chats here." />
+    case 'starting':
+    case 'running':
       return <EmptyState compact={compact} icon={<HostBot compact={compact} mood="working" />} title="Starting the host…" message="This takes a few seconds." />
   }
 }

@@ -28,6 +28,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
+import { DevicePromptDialog } from './DevicePromptDialog'
 import { NavRail, OpenBot, OpenExtensions, OpenThread, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
@@ -195,6 +196,7 @@ export function ChatWindow() {
         {approval ? <ApprovalSheet key={approval.id} approval={approval} /> : null}
       </Sheet>
       <PairingRequestPrompt />
+      <DevicePromptDialog />
     </div>
   )
 }

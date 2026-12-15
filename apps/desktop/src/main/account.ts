@@ -6,7 +6,7 @@ import type { SignInFailure, SignInProvider } from '../shared/analytics'
 import type { AccountState } from '../shared/ipc'
 import { authenticate, AuthenticationEnded } from './auth'
 import { dropDeviceKey, revokeThisDevice } from './cloud'
-import { buildConfig, identity } from './environment'
+import { buildConfig, deviceOnly, identity } from './environment'
 import { readSealed, writeSealed } from './sealed-file'
 
 /**
@@ -27,8 +27,10 @@ interface Config {
 
 export const isMainEnvironment = () => identity.environment === 'main'
 
-/** `CODYNC_CLERK_PUBLISHABLE_KEY` / `CODYNC_CLOUD_URL`, else the build's account config. */
+/** `CODYNC_CLERK_PUBLISHABLE_KEY` / `CODYNC_CLOUD_URL`, else the build's account config. A device-role Mac has no
+ *  account (NB-003): no config, so it never reads or restores a saved session. */
 function loadConfig(): Config {
+  if (deviceOnly) return { clerkPublishableKey: null, cloudURL: null }
   const file = buildConfig
   const key = (process.env.CODYNC_CLERK_PUBLISHABLE_KEY ?? file.clerkPublishableKey ?? '').trim()
   const cloud = (process.env.CODYNC_CLOUD_URL ?? file.cloudURL ?? '').trim()

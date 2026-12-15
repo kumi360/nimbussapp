@@ -47,10 +47,10 @@ export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: b
           inert={selection !== page.id} aria-hidden={selection !== page.id}>
           <AccessSteps access={access} selection={page.id} />
           {access.step === 'host' ? <AccessNotice title="Waiting for your computer" icon="desktopcomputer">Start or restart the host from Codync’s menu to continue. We’ll check again automatically.</AccessNotice> : null}
-          {access.step === 'unavailable' ? <AccessNotice title="Codync Screen is missing" icon="desktopcomputer.trianglebadge.exclamationmark">Install the full Codync desktop app to finish setup.</AccessNotice> : null}
+          {access.step === 'unavailable' ? <AccessNotice title="Computer access is unavailable" icon="desktopcomputer.trianglebadge.exclamationmark">Install the full Codync desktop app to finish setup.</AccessNotice> : null}
           {access.error ? <AccessNotice title="Couldn’t finish setup" icon="exclamationmark.circle" error>{access.error}</AccessNotice> : null}
-          {['capture', 'input', 'portal'].includes(page.id) && ['enable', 'helper', 'background'].includes(access.step)
-            ? <div className="access-onboarding-prerequisite"><Button kind="secondary" onClick={() => setSelection('helper')}>{tr('Enable Codync Screen')}</Button></div> : null}
+          {['capture', 'input', 'portal'].includes(page.id) && ['enable', 'helper'].includes(access.step)
+            ? <div className="access-onboarding-prerequisite"><Button kind="secondary" onClick={() => window.codync.platform === 'darwin' ? void access.enable() : setSelection('helper')}>{tr('Enable remote screen')}</Button></div> : null}
         </div>)}
       </div>
       <footer className="access-onboarding-footer">

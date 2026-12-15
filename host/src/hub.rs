@@ -21,6 +21,7 @@ use tokio::sync::{broadcast, watch};
 mod auto_resend;
 mod bot_thread_status;
 mod bots;
+pub(crate) mod computer_turns;
 mod dot;
 mod groups;
 mod lead;
@@ -190,6 +191,10 @@ pub struct Hub {
     pub cloud_synced: AtomicBool,
     pub cloud: crate::remote::cloud::Cloud,
     pub screen: Arc<Screen>,
+    /// Enrolled Macs this server's bots operate (`remote::nodes`): their links, steps and stopped turns.
+    pub(crate) nodes: crate::remote::nodes::Nodes,
+    /// Each bot's running turn as computer use on those Macs sees it: its origin and the user's decisions.
+    pub(crate) computer_turns: computer_turns::ComputerTurns,
     /// Setup terminals (installs, sign-ins).
     pub terms: Arc<crate::agent::term::Terms>,
     /// Model lists being fetched (`agentModels`).
@@ -268,6 +273,8 @@ impl Hub {
             adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
+            nodes: crate::remote::nodes::Nodes::default(),
+            computer_turns: computer_turns::ComputerTurns::default(),
             terms,
             model_lists: crate::agent::auth::InFlight::default(),
             dev_servers: crate::dev_servers::DevServers::default(),
@@ -348,10 +355,12 @@ impl Hub {
         self.stopping.load(Ordering::SeqCst)
     }
 
-    /// `bot_id`'s turn ended or stopped: the requests it sent in it and the computer it held are let go.
+    /// `bot_id`'s turn ended or stopped: the requests it sent in it and the computer it held are let go, and on other
+    /// Macs its steps are cancelled, its approvals dropped and its waiting cards given up.
     pub fn end_turn(&self, bot_id: &str) {
         self.team.end_turn(bot_id);
-        self.screen.release(bot_id);
+        self.screen.end_turn(bot_id);
+        self.end_computer_turn(bot_id);
     }
 
     /// Whether `bot_id`'s actor runs.

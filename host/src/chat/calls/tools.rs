@@ -4,7 +4,7 @@ use super::context::{self, RECENT};
 use crate::agent::bot::Cmd;
 use crate::hub::{Hub, Runtime};
 use crate::store::{BotConfig, Entry, EntryKind};
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -26,9 +26,29 @@ pub fn declarations() -> Value {
     ])
 }
 
+/// Who runs a call's tools, as the host knows the caller (`api::bots::typed_by_person`), never as the call says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answerer {
+    /// The person's own app: a Control device, or this computer's signed Nimbus app.
+    Person,
+    /// Anything else that holds the call's id: a bearer token (the CLI, scripts, agents).
+    Token,
+}
+
+/// Runs one of the voice's tool calls on call `call`'s bot for a caller that isn't the person's own app: the same
+/// tools, but its answer never allows a step on another Mac ([`allows_computer_use`]).
+pub async fn call(hub: &Arc<Hub>, call: &str, name: &str, args: &Value, lines: &Value) -> Value {
+    run(hub, Answerer::Token, call, name, args, lines).await
+}
+
+/// [`call`] for the person's own app, whose voice may allow a step on another Mac once (never always).
+pub async fn call_by_person(hub: &Arc<Hub>, call: &str, name: &str, args: &Value, lines: &Value) -> Value {
+    run(hub, Answerer::Person, call, name, args, lines).await
+}
+
 /// Runs one of the voice's tool calls on call `call`'s bot, after adding what was said that the app still held
 /// (`lines`). A failure is the tool's answer, for the voice to say.
-pub async fn call(hub: &Arc<Hub>, call: &str, name: &str, args: &Value, lines: &Value) -> Value {
+async fn run(hub: &Arc<Hub>, answerer: Answerer, call: &str, name: &str, args: &Value, lines: &Value) -> Value {
     let run = async {
         let bot = super::bot_of(&hub.store, call).ok_or_else(|| anyhow!("The call has ended."))?;
         super::add_lines(hub, call, lines)?;
@@ -38,7 +58,13 @@ pub async fn call(hub: &Arc<Hub>, call: &str, name: &str, args: &Value, lines: &
             "send_to_bot" => relay(hub, &cfg, call, args["text"].as_str().unwrap_or_default()),
             "bot_status" => Ok(status(hub, &cfg)),
             "recent_messages" => Ok(recent(hub, &cfg, args["count"].as_i64().unwrap_or(6))),
-            "answer_approval" => answer(hub, &cfg, args["option"].as_str().unwrap_or_default()),
+            "answer_approval" => {
+                let option = args["option"].as_str().unwrap_or_default();
+                match answerer {
+                    Answerer::Person => answer(hub, &cfg, option),
+                    Answerer::Token => answer_by(hub, &cfg, option, Answerer::Token),
+                }
+            }
             "stop_bot" => stop(hub, &cfg),
             // With Codync's memory off the memory tool answers so itself.
             "search_memory" if !cfg.is_group() => {
@@ -119,7 +145,19 @@ pub(super) fn approval(data: &Value) -> (&str, Vec<&str>) {
     let request = (data["tool"]["title"].as_str().or_else(|| data["title"].as_str()))
         .or_else(|| data["command"].as_str())
         .unwrap_or_default();
-    (request, data["options"].as_array().into_iter().flatten().map(option_word).filter(|w| !w.is_empty()).collect())
+    (request, voice_options(data).map(option_word).filter(|w| !w.is_empty()).collect())
+}
+
+/// Whether a card asks for a step on another Mac: marked `computer`, whatever the mark holds (fails closed).
+fn is_computer_card(data: &Value) -> bool {
+    !data["computer"].is_null()
+}
+
+/// The options of a card a voice call may name and pick: on a computer card for another Mac (`computer`), Allow once
+/// and Deny only, never Always allow.
+fn voice_options(data: &Value) -> impl Iterator<Item = &Value> {
+    let computer = is_computer_card(data);
+    data["options"].as_array().into_iter().flatten().filter(move |o| !(computer && o["kind"] == "allow_always"))
 }
 
 /// What the voice calls an option: the agent's own name for it, else the standard words for its kind (Codync's own
@@ -138,12 +176,29 @@ fn option_word(o: &Value) -> &str {
     }
 }
 
+/// Whether answering `card` with `option_id` allows a step on another Mac: Allow once or Always allow on a card
+/// marked `computer`, whatever the mark holds.
+pub(crate) fn allows_computer_use(card: &Value, option_id: Option<&str>) -> bool {
+    matches!(option_id, Some("allow" | "always")) && is_computer_card(card)
+}
+
+/// Why a caller other than the person's own app can't allow a step on another Mac.
+pub(crate) const PERSON_ONLY: &str = "Only the Nimbus app's chat on this computer or a paired device can allow \
+                                      computer use on another Mac. Nothing was allowed.";
+
+/// `answer_approval` from the person's own app.
 fn answer(hub: &Hub, cfg: &BotConfig, option: &str) -> Result<Value> {
+    answer_by(hub, cfg, option, Answerer::Person)
+}
+
+/// Answers the newest waiting card with the option the voice named. Allowing a step on another Mac is the person's
+/// own app's only: any other caller may decline such a card, never allow it.
+fn answer_by(hub: &Hub, cfg: &BotConfig, option: &str, answerer: Answerer) -> Result<Value> {
     let recent = hub.store.history(&cfg.id, i64::MAX, RECENT).unwrap_or_default();
     let Some(card) = waiting(&recent).map(|w| w.card) else {
         return Ok(json!({"error": "Nothing is waiting for approval."}));
     };
-    let options = card.data["options"].as_array().cloned().unwrap_or_default();
+    let options: Vec<Value> = voice_options(&card.data).cloned().collect();
     let Some(pick) = pick(&options, option) else {
         let names: Vec<String> = options.iter().map(option_name).collect();
         return Ok(json!({"error": "No such option.", "options": names}));
@@ -151,6 +206,9 @@ fn answer(hub: &Hub, cfg: &BotConfig, option: &str) -> Result<Value> {
     // A card in a group belongs to the bot that asked.
     let owner = crate::chat::work::card_actor(card);
     let option_id = pick["optionId"].as_str().map(str::to_owned);
+    if answerer == Answerer::Token && allows_computer_use(&card.data, option_id.as_deref()) {
+        bail!(PERSON_ONLY);
+    }
     hub.send_cmd(&owner, Cmd::Permission { entry_id: card.id.clone(), option_id })?;
     Ok(json!({"answered": option_word(pick)}))
 }
@@ -286,3 +344,7 @@ mod tests {
         assert_eq!(recent(&hub, &bot, 0)["messages"].as_array().map(Vec::len), Some(1), "at least one");
     }
 }
+
+#[cfg(test)]
+#[path = "tools_tests.rs"]
+mod computer_card_tests;

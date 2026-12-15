@@ -16,6 +16,28 @@ pub enum StartedBy {
     Rollover,
 }
 
+/// The user's answer on a computer card (`Cmd::ApproveComputer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approval {
+    /// This request only.
+    Once,
+    /// This request, and the Mac approves this bot's later person-typed requests by itself.
+    Always,
+    /// Nothing is sent.
+    Deny,
+}
+
+impl Approval {
+    /// The answer a card's `option_id` gives; `always` only where the card offered it.
+    pub(super) fn of(option_id: Option<&str>) -> Self {
+        match option_id {
+            Some("allow") => Self::Once,
+            Some("always") => Self::Always,
+            _ => Self::Deny,
+        }
+    }
+}
+
 pub enum Cmd {
     /// A connector the bot has on was edited or set up: its agent starts again for its next turn (`restart_stale`).
     RefreshTools,
@@ -146,6 +168,14 @@ pub enum Cmd {
         title: String,
         detail: String,
         reply: tokio::sync::oneshot::Sender<bool>,
+    },
+    /// A bot's computer step on another Mac asks the user first (`screen::computer`), on a card that also offers
+    /// "Always allow on `mac`". Never `ceilings.own_action`: a mode that asks nothing still asks here.
+    ApproveComputer {
+        title: String,
+        detail: String,
+        mac: String,
+        reply: tokio::sync::oneshot::Sender<Approval>,
     },
     /// The bot's main session starts over: who asked decides whether the chat shows it.
     NewSession(StartedBy),

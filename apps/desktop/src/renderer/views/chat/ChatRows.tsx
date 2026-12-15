@@ -13,7 +13,7 @@ import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { fill } from '@shared/fill'
 import { avatarColor } from '../../lib/theme'
-import { useStore as useLiveStore, useStoreRef as useStore } from '../../store/context'
+import { useApp, useStore as useLiveStore, useStoreRef as useStore } from '../../store/context'
 import { QUICK_REACTIONS, type BotStore } from '../../store/bot-store'
 import { AttachmentList } from './Attachments'
 import { messageCopyItems, textCopyItem, type MessageMenu } from './use-image-actions'
@@ -100,9 +100,12 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
 /** Follows the store: the card shows a spinner while its answer is on its way. */
 function LivePermission({ entry }: { entry: Entry }) {
   const store = useLiveStore()
+  const app = useApp()
+  // Only this Mac's own host hears this window over `desktop.sock` (`host-proxy` `personCall`); an SSH one hears a token.
+  const caller = store === app.local ? 'signed' : 'bearer'
   const call = entry.data.toolCallId
   const result = call && entry.data.status !== 'pending' ? store.allEntries(entry.botId).find((e) => e.kind === 'tool' && e.data.toolCallId === call) : undefined
-  return <PermissionCard entry={entry} hostName={store.hostName} answering={store.answering.get(entry.id) ?? null} respond={(o) => store.respond(entry, o)} result={result?.data} />
+  return <PermissionCard entry={entry} hostName={store.hostName} caller={caller} answering={store.answering.get(entry.id) ?? null} respond={(o) => store.respond(entry, o)} result={result?.data} />
 }
 
 /** The user's press on a choice card, or their own words, on its way to the computer. */

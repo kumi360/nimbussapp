@@ -12,6 +12,7 @@ use crate::remote::pairing_requests::{self, Answer, Question};
 
 const PROTOCOL: CloseWith = (close::PROTOCOL, "protocolError");
 const EXPIRED: &str = "This pairing code expired. Show a new one on the computer.";
+const ENROLL_EXPIRED: &str = "This enrollment code expired or was already used. Connect to the server again.";
 const IN_AN_ACCOUNT: &str = "This computer is in a Codync account. Sign in to that account to connect.";
 const SIGN_IN_FOR_RELAY: &str =
     "Sign in to pair over the internet, or connect to the same Wi-Fi or Tailscale as the computer.";
@@ -52,11 +53,15 @@ impl Channel {
             Ok(request) => request,
             Err(close) => return close,
         };
+        let code = b["code"].as_str().unwrap_or_default();
+        // An enrollment code (`deviceOffer`) lets in only the computer it was offered to; a phone code never does.
+        if b["node"] == true || self.hub.pairing.locked().is_node_code(code) {
+            return self.enroll(id, &b, code, &kind.source()).await;
+        }
         let Some((name, platform)) = read_identity(&b) else {
             self.send(err(id, 400, "`name` and `platform` (ios, macos or android) are required")).await;
             return PROTOCOL;
         };
-        let code = b["code"].as_str().unwrap_or_default();
         let on_codync_relay = self.on_codync_relay(kind);
         let account = match self.admit(id, &b, code, &kind.source(), on_codync_relay).await {
             Ok(account) => account,
@@ -76,6 +81,44 @@ impl Channel {
             // Joining the phone's account: the phone, which holds the account's session, completes the claim.
             ok["claim"] = claim;
         }
+        self.send(json!({"id": id, "ok": ok})).await;
+        (close::PAIRED, "paired")
+    }
+
+    /// Enrolls the client Mac this code was offered to over the owner's SSH connection: it comes in as `Node` only,
+    /// signed out, with no question on screen. A reused, expired or another key's code fails.
+    async fn enroll(&self, id: u64, b: &Value, code: &str, source: &str) -> CloseWith {
+        if !self.hub.pairing.locked().attempt(source) {
+            return self.reject(RejectCode::RateLimited).await;
+        }
+        if !b["certificate"].is_null() || !b["claim"].is_null() {
+            return self.refuse(id, "A computer enrolls without an account.", "unauthorized").await;
+        }
+        let Some(offer) = self.hub.pairing.locked().redeem_node(code, &self.key) else {
+            return self.refuse(id, ENROLL_EXPIRED, "unauthorized").await;
+        };
+        let device = Device {
+            key: self.key.clone(),
+            name: offer.name,
+            platform: "macos".to_owned(),
+            source: DeviceSource::Local,
+            grant_id: None,
+            scopes: vec![Scope::Node],
+            lease_until: None,
+            created_at: now_ms(),
+            last_seen_at: None,
+            account: DeviceAccount::SignedOut,
+        };
+        if let Err(e) = self.hub.store.put_device(&device) {
+            tracing::error!(error = format!("{e:#}"), "couldn't save an enrolled computer");
+            self.send(err(id, 500, "couldn't save this computer")).await;
+            return (close::NORMAL, "");
+        }
+        tracing::info!(device = self.key, "computer enrolled for computer use");
+        let ok = json!({
+            "computerId": self.hub.identity.computer_id(),
+            "name": crate::remote::managed::computer_name(&self.hub.store),
+        });
         self.send(json!({"id": id, "ok": ok})).await;
         (close::PAIRED, "paired")
     }

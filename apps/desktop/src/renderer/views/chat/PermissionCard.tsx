@@ -60,9 +60,12 @@ export function ThreadLine({ entry }: { entry: Entry }) {
  * to one line, the request and how it ended, which opens to where it ran and what it asked with (no card: there is
  * nothing left to answer); several in a row that ended alike fold into one line of their own (`RequestRun`).
  */
-export function PermissionCard({ entry, hostName, answering, respond, result }: {
+export function PermissionCard({ entry, hostName, caller, answering, respond, result }: {
   entry: Entry
   hostName: string
+  /** How this window's answers reach the host: `signed` only from this Mac's own chat (`desktop.sock`); `bearer` over an
+   * SSH tunnel or a token alone, which the host never takes as allowing a computer step (`PERSON_ONLY`). */
+  caller: 'signed' | 'bearer'
   answering: string | null
   respond: (option: string | null) => void
   /** Once allowed: the tool entry of the call it asked for, with what it returned. */
@@ -74,9 +77,12 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const d = entry.data
   const pending = d.status === 'pending'
   const detail = requestDetail(d.detail)
-  const options = sortedOptions(d.options ?? [])
+  // A computer step allows only from the server's own Nimbus or a paired Control phone: elsewhere it can only be denied.
+  const allowsElsewhere = !!d.computer && caller === 'bearer'
+  const options = sortedOptions(d.options ?? []).filter((o) => !allowsElsewhere || !o.kind.startsWith('allow'))
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
-  const where = fill(tr('Runs on {name}{path}'), { name: hostName, path: cwd })
+  // A computer step runs on the Mac it acts on, not on the server that asks.
+  const where = fill(tr('Runs on {name}{path}'), { name: d.computer?.mac ?? hostName, path: cwd })
   const settledParams = toolParams(d) ?? requestParams(detail)
   // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
   if (!pending) {
@@ -145,6 +151,11 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
             {(d.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
           </VStack>
         </Reveal>
+        {allowsElsewhere ? (
+          <Text as="div" size="caption" tone="tertiary">
+            {fill(tr('To allow it, use Nimbus on {name} or a phone paired with Control.'), { name: hostName })}
+          </Text>
+        ) : null}
         {/* The answers as the choice card's numbered rows: allow before deny, once before always. */}
         <VStack gap={2} className="decision-options">
           {options.map((o, i) => (

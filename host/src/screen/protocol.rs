@@ -20,6 +20,8 @@ pub struct Display {
 #[serde(rename_all = "camelCase")]
 pub struct HelperStatus {
     #[serde(default)]
+    pub checked_at: Option<i64>,
+    #[serde(default)]
     pub platform: String,
     /// Name to look for in the operating system's permission settings.
     #[serde(default)]

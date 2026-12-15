@@ -12,7 +12,7 @@ export function AccessSteps({ access, selection }: { access: ComputerAccess; sel
   const windows = window.codync.platform === 'win32'
   const ready = step === 'ready'
   const canRequest = ['capture', 'input', 'portal', 'ready'].includes(step)
-  const helperReady = screen?.enabled === true && screen.connected && step !== 'background'
+  const helperReady = screen?.enabled === true && screen.connected
   const request = (permission: 'capture' | 'input' | 'portal', title: string) => (
     <Button kind={step === permission ? 'primary' : 'secondary'} disabled={!canRequest || busy !== null} onClick={() => void access.request(permission)}>
       {busy === permission ? <><Spinner /> {tr('Waiting for permission…')}</> : title}
@@ -21,9 +21,8 @@ export function AccessSteps({ access, selection }: { access: ComputerAccess; sel
   return (
     <>
       {windows ? <AccessRow large={selection !== undefined} title="Computer control" icon="cursorarrow.motionlines" detail="Bots can use apps on this computer. Remote screen viewing from your phone isn’t available on Windows yet." done={ready} /> : <>
-        {(!selection || selection === 'helper') ? <AccessRow large={selection !== undefined} title="Codync Screen" icon="desktopcomputer" detail="Runs in the background to share your screen and connect your controls." done={helperReady} active={['enable', 'helper', 'background'].includes(step)} status={step === 'background' ? 'Needs approval' : undefined}>
-          {['enable', 'helper'].includes(step) ? <Button disabled={busy !== null} onClick={() => void access.enable()}>{busy === 'enable' ? <><Spinner /> {tr('Starting…')}</> : step === 'helper' ? 'Start again' : 'Enable Codync Screen'}</Button> : null}
-          {step === 'background' ? <><p className="computer-access-inline-note">{tr('Allow Codync to run in the background in Login Items.')}</p><Button onClick={() => access.openSettings('background')}>{tr('Open Login Items')} <Icon name="arrow.up.right.square" size={10} /></Button></> : null}
+        {((!selection && (!mac || step === 'enable' || step === 'helper')) || selection === 'helper') ? <AccessRow large={selection !== undefined} title="Remote screen" icon="desktopcomputer" detail="Runs in the background to share your screen and connect your controls." done={helperReady} active={['enable', 'helper'].includes(step)}>
+          {['enable', 'helper'].includes(step) ? <Button disabled={busy !== null} onClick={() => void access.enable()}>{busy === 'enable' ? <><Spinner /> {tr('Starting…')}</> : step === 'helper' ? 'Start again' : 'Enable remote screen'}</Button> : null}
         </AccessRow> : null}
         {mac ? <>
           {(!selection || selection === 'capture') ? <AccessRow large={selection !== undefined} title="Screen recording" icon="record.circle" detail="Lets Codync see your screen, including anything visible in your apps." done={screen?.capture === true} active={step === 'capture'}>

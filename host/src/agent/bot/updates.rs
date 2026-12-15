@@ -21,6 +21,19 @@ pub(super) enum Answer {
     Agent(Request),
     /// A Codync tool (`Cmd::Approve`): true when the user allowed it.
     Codync(oneshot::Sender<bool>),
+    /// A computer step on another Mac (`Cmd::ApproveComputer`): Allow once, Always allow on that Mac, or Deny.
+    Computer(oneshot::Sender<super::Approval>),
+}
+
+impl Answer {
+    /// A Codync tool's answer no one waits for any more (it timed out, or its call was dropped).
+    fn abandoned(&self) -> bool {
+        match self {
+            Self::Agent(_) => false,
+            Self::Codync(reply) => reply.is_closed(),
+            Self::Computer(reply) => reply.is_closed(),
+        }
+    }
 }
 
 impl Actor {
@@ -277,6 +290,20 @@ impl Actor {
         self.show_card(title, approval_card(title, detail), Answer::Codync(reply));
     }
 
+    /// `Cmd::ApproveComputer`: Allow once, Always allow on `mac`, or Deny, only in a running turn.
+    pub(super) fn ask_computer(
+        &mut self,
+        title: &str,
+        detail: &str,
+        mac: &str,
+        reply: oneshot::Sender<super::Approval>,
+    ) {
+        if self.turn.is_none() {
+            return; // dropping `reply` refuses: no turn waits on it
+        }
+        self.show_card(title, computer_card(title, detail, mac), Answer::Computer(reply));
+    }
+
     /// An entry the user must see or act on, in the running turn: in its lane, or, from a thread, where the user is,
     /// its bot's chat, named by the task it works on.
     pub(super) fn add_for_user(&self, kind: EntryKind, mut data: Value) -> Option<Entry> {
@@ -348,12 +375,8 @@ impl Actor {
     /// A Codync card whose tool stopped waiting (it timed out, or its call was dropped) expires, buttons and all.
     pub(super) async fn expire_abandoned(&mut self) {
         self.expire_abandoned_decisions();
-        let gone: Vec<String> = self
-            .perms
-            .iter()
-            .filter(|(_, answer)| matches!(answer, Answer::Codync(reply) if reply.is_closed()))
-            .map(|(id, _)| id.clone())
-            .collect();
+        let gone: Vec<String> =
+            self.perms.iter().filter(|(_, answer)| answer.abandoned()).map(|(id, _)| id.clone()).collect();
         for id in gone {
             self.answer_permission(&id, None).await;
         }
@@ -369,6 +392,14 @@ impl Actor {
             Answer::Codync(reply) => {
                 // The tool stopped waiting (see `expire_abandoned`): nothing acts on the answer.
                 if reply.send(option_id.as_deref() == Some("allow")).is_err() {
+                    status = "expired";
+                }
+            }
+            Answer::Computer(reply) => {
+                // Only a card still marked `computer` (what `respondPermission` checks before allowing) may allow.
+                let marked = self.hub.store.entry(entry_id).is_some_and(|e| e.data["computer"].is_object());
+                let approval = if marked { super::Approval::of(option_id.as_deref()) } else { super::Approval::Deny };
+                if reply.send(approval).is_err() {
                     status = "expired";
                 }
             }
@@ -545,6 +576,19 @@ fn approval_card(title: &str, detail: &str) -> Value {
         "title": title, "toolKind": "other", "command": Value::Null, "detail": detail, "diffs": [],
         "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
                     {"optionId": "deny", "name": "", "kind": "reject_once"}],
+        "status": "pending", "selected": Value::Null,
+    })
+}
+
+/// The card of a computer step on another Mac (`Cmd::ApproveComputer`): Allow once, Always allow on `mac` (named, as
+/// the Mac is), or Deny. `computer` marks it, so a voice call never picks Always on it (`chat::calls::tools`).
+fn computer_card(title: &str, detail: &str, mac: &str) -> Value {
+    json!({
+        "title": title, "toolKind": "other", "command": Value::Null, "detail": detail, "diffs": [],
+        "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
+                    {"optionId": "always", "name": format!("Always allow on {mac}"), "kind": "allow_always"},
+                    {"optionId": "deny", "name": "", "kind": "reject_once"}],
+        "computer": {"mac": mac},
         "status": "pending", "selected": Value::Null,
     })
 }

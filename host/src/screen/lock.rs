@@ -19,6 +19,9 @@ const AGENT_HOLD: Duration = Duration::from_secs(20);
 pub const WAIT: Duration = Duration::from_mins(2);
 /// How often a waiting call, and the watch on a holder, look at the lock again.
 const RECHECK: Duration = Duration::from_secs(2);
+/// How long a holder's badge (and a server's hold on this Mac) outlives its last step.
+#[cfg(target_os = "macos")]
+pub(super) const BADGE_IDLE: Duration = Duration::from_secs(30);
 
 /// The session that holds the computer lock: from its first computer call until its turn ends or stops.
 #[derive(Clone)]
@@ -44,6 +47,24 @@ impl Holder {
     fn lapsed(&self, live: bool) -> bool {
         !live && self.calls == 0 && self.at.elapsed() >= AGENT_HOLD
     }
+
+    /// Whose turn holds it, which its badge and refs belong to.
+    #[cfg(target_os = "macos")]
+    pub(super) fn session(&self) -> &str {
+        &self.session
+    }
+
+    /// What the badge and the others waiting are told is using the computer.
+    #[cfg(target_os = "macos")]
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Its turn gave the computer back (ended, stopped, or waits on the user): no new action of it may start.
+    #[cfg(target_os = "macos")]
+    pub(super) fn released(&self) -> bool {
+        self.released
+    }
 }
 
 /// What a computer call found of the lock.
@@ -61,6 +82,11 @@ impl Screen {
     /// `me` takes the computer unless another session holds it, which it does until its hold lapses.
     fn claim(&self, me: Holder, read_only: bool, live: impl Fn(&str) -> bool) -> Result<Claim> {
         let mut c = self.control.locked();
+        // A stopped turn (the user's Stop, a server's cancel) takes the computer no more, not even to look.
+        #[cfg(target_os = "macos")]
+        if let Some(stop) = c.stops.of(&me.session) {
+            bail!("{}", stop.refusal());
+        }
         if c.user.is_some() && !read_only {
             bail!(
                 "The user has taken over the screen from their phone. Wait until they hand it back, or ask them what to do."
@@ -96,8 +122,80 @@ impl Screen {
             }
         };
         if freed {
-            self.emit();
+            self.ended(session);
         }
+    }
+
+    /// `session`'s turn ended (`Hub::end_turn`): a computer action it still runs is stopped on the helper at once, the
+    /// user's Stop of it is forgotten (its next turn may use the computer again), and the computer is given back.
+    pub fn end_turn(self: &Arc<Self>, session: &str) {
+        #[cfg(target_os = "macos")]
+        {
+            let (running, stopped) = {
+                let mut c = self.control.locked();
+                let running = c.agent.as_ref().is_some_and(|h| h.session == session && h.calls > 0);
+                (running, c.stops.remove(session) == Some(super::stops::Stop::User))
+            };
+            if running || stopped {
+                self.halt(session, stopped);
+            }
+        }
+        self.release(session);
+    }
+
+    /// `session` no longer holds the computer: its badge and refs go, and clients hear it's free.
+    fn ended(&self, session: &str) {
+        #[cfg(target_os = "macos")]
+        self.end_badge(session);
+        #[cfg(not(target_os = "macos"))]
+        let _ = session;
+        self.emit();
+    }
+
+    /// Hides `holder`'s badge (the helper stops its driver with it) and voids its refs.
+    #[cfg(target_os = "macos")]
+    pub(super) fn end_badge(&self, holder: &str) {
+        self.refs.locked().end(holder);
+        let shown = {
+            let mut c = self.control.locked();
+            let shown = c.badge.as_ref().is_some_and(|(h, _)| h == holder);
+            if shown {
+                c.badge = None;
+            }
+            shown
+        };
+        if shown && let Some(link) = self.link.locked().clone() {
+            // Its answer only confirms; nothing waits for it.
+            if let Err(e) = link.send_request("deviceEnd", &json!({"holder": holder})) {
+                tracing::debug!(error = format!("{e:#}"), "couldn't hide the computer badge");
+            }
+        }
+    }
+
+    /// Takes this Mac for a server's turn (`node:<server>:<turn>`), which never waits: another holder makes it
+    /// refuse at once. `live` says whether a holder's turn still runs.
+    #[cfg(target_os = "macos")]
+    pub(super) fn take_node(
+        &self,
+        session: &str,
+        name: &str,
+        read_only: bool,
+        live: impl Fn(&str) -> bool,
+    ) -> Result<Call<'_>> {
+        let me = Holder {
+            session: session.to_owned(),
+            bot: session.to_owned(),
+            name: name.to_owned(),
+            at: Instant::now(),
+            calls: 1,
+            released: false,
+        };
+        match self.claim(me, read_only, live)? {
+            Claim::Busy(other) => bail!("This Mac is in use by {other}."),
+            Claim::Fresh => self.emit(),
+            Claim::Held => {}
+        }
+        Ok(Call { screen: self, session: session.to_owned() })
     }
 
     /// One of `session`'s computer calls ended: its hold runs from now, or ends with it when its turn already gave
@@ -115,7 +213,7 @@ impl Screen {
             freed
         };
         if freed {
-            self.emit();
+            self.ended(session);
         }
     }
 
@@ -266,7 +364,7 @@ fn watch_holder(hub: Arc<Hub>, session: String) {
             tokio::time::sleep(RECHECK).await;
             match hub.screen.drop_if_dead(&session, live(&hub, &session)) {
                 Hold::Held => {}
-                Hold::Dropped => return hub.screen.emit(),
+                Hold::Dropped => return hub.screen.ended(&session),
                 Hold::Gone => return,
             }
         }
@@ -437,3 +535,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+#[cfg(test)]
+#[cfg(target_os = "macos")]
+mod node_tests;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AuthorizedDevice } from '@shared/models'
-import { CardSection, IconButton, Spinner } from '../../components/Controls'
+import { CardSection, IconButton, Spinner, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Dialog } from '../../components/Overlay'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
@@ -42,6 +42,16 @@ export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
     await loadDevices()
   }
 
+  // Only ever turns Always allow off: the owner turns it on by choosing "Always allow" on a computer-use card.
+  const stopAlwaysAllow = async (target: string) => {
+    try {
+      await (await store.ready()).call('setDeviceAutoApprove', { id: target, on: false })
+    } catch (e) {
+      store.setError(errorText(e))
+    }
+    await loadDevices()
+  }
+
   return (
     <>
       <CardSection title={tr('{name} can be used by').replaceAll('{name}', name)}>
@@ -62,6 +72,19 @@ export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
                       <span>{device.name}</span>
                       <Text size="caption" tone="tertiary">{deviceDetail(device, tr)}</Text>
                     </VStack>
+                    {enrolledMacTarget(device) !== null ? (
+                      <Switch
+                        on={device.autoApprove === true}
+                        disabled={device.autoApprove !== true}
+                        label={tr('Always allow computer use')}
+                        onChange={(on) => {
+                          const target = enrolledMacTarget(device)
+                          if (!on && target !== null) void stopAlwaysAllow(target)
+                        }}
+                      >
+                        {tr('Always allow')}
+                      </Switch>
+                    ) : null}
                     <IconButton title="Revoke access" icon="xmark.circle" onClick={() => setConfirmRevoke(device)} />
                   </HStack>
                 )),
@@ -78,11 +101,23 @@ export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
   )
 }
 
+/** The install ID of an enrolled Mac (a `node`-only device this server's bots may operate); null for phones and other devices. */
+function enrolledMacTarget(device: AuthorizedDevice): string | null {
+  const node = device.scopes?.length === 1 && device.scopes[0] === 'node'
+  return node && device.target ? device.target : null
+}
+
 function deviceDetail(device: AuthorizedDevice, tr: (text: string) => string) {
-  const paired = device.source === 'account' ? 'Approved through the account' : 'Paired with a QR code'
+  const target = enrolledMacTarget(device)
+  // Same-name Macs are told apart by their install ID.
+  const base = target === null ? pairedDetail(device, tr) : `${tr('Enrolled Mac')} · ${tr('ID {id}').replaceAll('{id}', () => target)}`
   // Two phrases, not a `{paired} · connected` key: as a template it would also match the routine notice `Routine · connected`.
-  if (device.connected) return `${tr(paired)} · ${tr('connected')}`
-  if (!device.lastSeenAt) return tr(paired)
+  if (device.connected) return `${base} · ${tr('connected')}`
+  if (!device.lastSeenAt) return base
   const when = relativeDay(new Date(device.lastSeenAt))
-  return tr('{paired} · seen {when}').replaceAll('{paired}', () => tr(paired)).replaceAll('{when}', () => when === 'Yesterday' ? tr('Yesterday') : when)
+  return tr('{paired} · seen {when}').replaceAll('{paired}', () => base).replaceAll('{when}', () => when === 'Yesterday' ? tr('Yesterday') : when)
+}
+
+function pairedDetail(device: AuthorizedDevice, tr: (text: string) => string) {
+  return tr(device.source === 'account' ? 'Approved through the account' : 'Paired with a QR code')
 }

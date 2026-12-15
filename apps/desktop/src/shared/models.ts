@@ -620,6 +620,8 @@ export interface EntryData {
   diffs?: FileDiff[]
   locations?: { path: string; line?: number }[]
   options?: PermissionOption[]
+  /** permission: a computer step on another Mac (host `computer_card`), with the Mac it acts on. */
+  computer?: { mac: string }
   selected?: string
   /** An additive notice card; older clients still display its text. Its `status` is a `DecisionStatus`. */
   decision?: boolean
@@ -1040,6 +1042,10 @@ export interface AuthorizedDevice {
   createdAt?: number | null
   lastSeenAt?: number | null
   connected?: boolean | null
+  /** Enrolled Macs (`scopes` exactly `['node']`) only: the install ID this server shows for it (`node_target`), unique per enrollment. */
+  target?: string | null
+  /** Enrolled Macs only: the owner chose "Always allow" for computer use on it. Off by default and after re-enrollment. */
+  autoApprove?: boolean | null
 }
 
 export interface CloudOwner {

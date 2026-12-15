@@ -1,7 +1,11 @@
 //! Private encrypted channel subscriptions.
 
 use super::*;
+use crate::remote::nodes;
 use tokio::sync::watch;
+
+/// The subscriptions a channel serves; who may open each is `devices::permit_sub`.
+const KINDS: &[&str] = &["events", "screenCandidates", "term", "nodeComputer"];
 
 /// Who may keep receiving one kind of subscription.
 type Gate = fn(&Hub, &str) -> bool;
@@ -40,7 +44,27 @@ impl Channel {
         // Subscribe before reserving the receiver so permission changes cannot fall
         // between the initial authorization and the spawned subscription task.
         let mut auth = self.hub.auth.subscribe();
+        if KINDS.contains(&kind)
+            && let Err(error) = devices::permit_sub(&self.caller, kind)
+        {
+            self.send(err(id, 403, &error.to_string())).await;
+            return;
+        }
         let stream = match kind {
+            "nodeComputer" => {
+                let older = match b["protocol"].as_u64() {
+                    Some(nodes::PROTOCOL) => None,
+                    Some(theirs) if theirs > nodes::PROTOCOL => Some("Update the Nimbus server"),
+                    _ => Some("Update Nimbus on this Mac"),
+                };
+                if let Some(update) = older {
+                    let message = format!("{update}: this server speaks computer-use protocol {}.", nodes::PROTOCOL);
+                    self.send(err(id, 426, &message)).await;
+                    return;
+                }
+                let build: String = b["build"].as_str().unwrap_or_default().chars().take(100).collect();
+                self.hub.nodes.link(&self.hub, self.caller.device_key(), self.serial, &build).boxed()
+            }
             "events" => match api::events_stream(
                 &self.hub,
                 b["since"].as_i64().unwrap_or(0),
@@ -54,10 +78,6 @@ impl Channel {
                 }
             },
             "screenCandidates" => {
-                if let Err(error) = devices::permit(&self.caller, "screenCandidates") {
-                    self.send(err(id, 403, &error.to_string())).await;
-                    return;
-                }
                 match self.hub.screen.candidates(b["session"].as_str().unwrap_or_default(), self.caller.device_key()) {
                     Ok(stream) => stream.boxed(),
                     Err(error) => {
@@ -73,12 +93,21 @@ impl Channel {
                 };
                 s.boxed()
             }
+            // The pre-NB-003 app's computer-use subscription: refused with a status, never served.
+            "deviceActions" => {
+                self.send(err(id, 426, "Update Nimbus on this Mac.")).await;
+                return;
+            }
             _ => {
                 self.send(err(id, 400, "unknown subscription")).await;
                 return;
             }
         };
-        let allowed: Gate = if kind == "screenCandidates" { devices::may_view_screen } else { |_, _| true };
+        let allowed: Gate = match kind {
+            "screenCandidates" => devices::may_view_screen,
+            "nodeComputer" => devices::is_node,
+            _ => |_, _| true,
+        };
         let hub = self.hub.clone();
         let owner = self.caller.device_key().to_owned();
         let (jobs, tx) = (self.jobs.clone(), self.tx.clone());

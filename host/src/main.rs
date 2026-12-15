@@ -83,6 +83,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Sub {
+    /// Run this Mac's computer for its servers: started only by the signed Nimbus app in device role, over its
+    /// stdin/stdout pipe.
+    #[cfg(target_os = "macos")]
+    #[command(hide = true)]
+    DeviceNode,
     /// Run the host in the foreground (what the background service runs).
     Serve {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
@@ -413,8 +418,33 @@ fn main() -> Result<()> {
 async fn host_main() -> Result<()> {
     // Every TLS connection (the relay, HTTPS) uses aws-lc-rs, also in builds that have ring too.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    agent::init_runtime();
     let cli = Cli::parse();
+    // The installation role decides before any agent state, store or service is touched.
+    // An explicit `install` needs only no device marker (a Mac without the device folder becomes a server); every
+    // other start needs `role::require_host`.
+    #[cfg(target_os = "macos")]
+    let host = match &cli.cmd {
+        Some(Sub::DeviceNode) => return screen::device_node().await,
+        Some(Sub::Install { .. }) if service::role::installed()? == Some(service::role::Role::Device) => {
+            anyhow::bail!("This Mac is set up as a device: it runs no host.");
+        }
+        Some(Sub::Install { .. }) => Ok(()),
+        _ => service::role::require_host(),
+    };
+    #[cfg(not(target_os = "macos"))]
+    let host: Result<()> = Ok(());
+    match (&cli.cmd, host) {
+        (_, Ok(())) => agent::init_runtime(),
+        // Harmless where no host may run: they describe, stop or remove one and open no agent state.
+        (Some(Sub::Compat | Sub::Status { .. } | Sub::Stop | Sub::Uninstall), Err(_)) => {}
+        // A stale launchd job on a Mac that may run no host exits cleanly before any agent state is opened; the
+        // installer boots the job out, so nothing here waits on or rewrites it.
+        (None | Some(Sub::Serve { .. }), Err(e)) if service::started_by_service() => {
+            eprintln!("{e:#}");
+            return Ok(());
+        }
+        (_, Err(e)) => return Err(e),
+    }
     match cli.cmd.unwrap_or(Sub::Serve { port: service::DEFAULT_PORT, bind: None }) {
         Sub::Serve { port, bind } => serve(bind, port).await,
         Sub::Pair { port, json } => pair_cli::pair(port, json).await,
@@ -465,6 +495,8 @@ async fn host_main() -> Result<()> {
             println!("Nimbus host installed and started on port {port}. Run `codync-host pair` to connect your phone.");
             Ok(())
         }
+        #[cfg(target_os = "macos")]
+        Sub::DeviceNode => screen::device_node().await,
         Sub::Compat => {
             println!(
                 "{}",
@@ -610,6 +642,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     // Before any actor starts, as each takes its own.
     hub.adoptions.restore(&hub).await;
     hub.start()?;
+    // The person's own chat sends from the signed Nimbus app on this computer (`api::desktop_origin`).
+    #[cfg(target_os = "macos")]
+    tokio::spawn(api::serve_desktop_origin(hub.clone()));
     network::start(&hub).await;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);

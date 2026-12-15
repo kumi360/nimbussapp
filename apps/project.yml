@@ -40,9 +40,6 @@ settings:
     CODYNC_APP_GROUP: group.app.nimbus.client
     CODYNC_KEYCHAIN_GROUP: app.nimbus.client
     CODYNC_URL_SCHEME: nimbus
-    CODYNC_SCREEN_NAME: NimbusScreen
-    CODYNC_SCREEN_BUNDLE_ID: app.nimbus.mac.screen
-    CODYNC_DATA_FOLDER: .nimbus-host
   configs:
     Debug:
       CODYNC_APNS_ENVIRONMENT: sandbox
@@ -56,9 +53,6 @@ settings:
       CODYNC_APP_GROUP: group.app.nimbus.client.dev
       CODYNC_KEYCHAIN_GROUP: app.nimbus.client.dev
       CODYNC_URL_SCHEME: nimbus-dev
-      CODYNC_SCREEN_NAME: NimbusDevScreen
-      CODYNC_SCREEN_BUNDLE_ID: app.nimbus.mac.dev.screen
-      CODYNC_DATA_FOLDER: .nimbus-host-dev
       CODYNC_APNS_ENVIRONMENT: sandbox
     DevRelease:
       CODYNC_ENV: dev
@@ -68,9 +62,6 @@ settings:
       CODYNC_APP_GROUP: group.app.nimbus.client.dev
       CODYNC_KEYCHAIN_GROUP: app.nimbus.client.dev
       CODYNC_URL_SCHEME: nimbus-dev
-      CODYNC_SCREEN_NAME: NimbusDevScreen
-      CODYNC_SCREEN_BUNDLE_ID: app.nimbus.mac.dev.screen
-      CODYNC_DATA_FOLDER: .nimbus-host-dev
       CODYNC_APNS_ENVIRONMENT: production
 schemes:
   iOS:
@@ -106,39 +97,31 @@ schemes:
     archive:
       config: DevRelease
 targets:
-  # Screen capture, input and WebRTC for Remote screen. A separate signed bundle so
-  # macOS's Screen Recording / Accessibility grants belong to it (see host/src/screen/).
+  # Nimbus starts this plain executable so capture and input share its permission identity.
   Screen:
-    type: application
+    type: tool
     platform: macOS
     sources:
-      - screen-macos
-      - path: desktop/resources/AppIcon.icon
-        buildPhase: resources
+      - path: screen-macos
+        excludes: [Info.plist]
     dependencies:
       - package: WebRTC
+        embed: false
     settings:
       base:
-        INFOPLIST_FILE: screen-macos/Info.plist
-        PRODUCT_NAME: $(CODYNC_SCREEN_NAME)
-        PRODUCT_BUNDLE_IDENTIFIER: $(CODYNC_SCREEN_BUNDLE_ID)
+        PRODUCT_NAME: nimbus-screen
+        # The signing identifier the host's peer check (host/src/screen/mac_peer.rs) and sign-mac.sh require.
+        PRODUCT_BUNDLE_IDENTIFIER: app.nimbus.mac.capture
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_LSUIElement: YES
-        INFOPLIST_KEY_CFBundleDisplayName: $(CODYNC_APP_NAME) Screen
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleIconName: AppIcon
-        INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         ENABLE_HARDENED_RUNTIME: YES
-        ENABLE_APP_SANDBOX: NO
         SKIP_INSTALL: YES
-    postBuildScripts:
-      # The computer-use driver bots act through (host/src/screen/cua.rs), pinned and checked
-      # by packaging/cua-driver. Its own Developer ID signature stays: it is never re-signed.
-      - name: Embed cua-driver
-        basedOnDependencyAnalysis: false
-        script: |
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          node "$SRCROOT/../packaging/cua-driver/fetch.mjs" darwin "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+      configs:
+        DevDebug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.nimbus.mac.dev.capture
+        DevRelease:
+          PRODUCT_BUNDLE_IDENTIFIER: app.nimbus.mac.dev.capture
   iOS:
     type: application
     platform: iOS

@@ -8,6 +8,7 @@ use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
+use crate::hub::computer_turns::TurnOrigin;
 use crate::remote::push::{self, AlertKind};
 use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
@@ -119,6 +120,32 @@ impl Actor {
         }
     }
 
+    /// Who started the turn for `entry_ids`: `Person` only when every one is a message the person typed in this bot's
+    /// own chat (`author: person`, stamped at write time by the chat's send RPC), never a resumed (`hidden`), room,
+    /// routine or bot turn. Nothing else (a `message`, a missing field) counts.
+    fn turn_origin(&self, entry_ids: &[String], hidden: bool) -> TurnOrigin {
+        let person = !hidden
+            && !entry_ids.is_empty()
+            && self.source() == TurnSource::User
+            && self.active_group.is_none()
+            && self.host_turn.is_none()
+            && self.reply_hops.is_none()
+            && entry_ids.iter().all(|id| self.typed_by_person(id));
+        if person { TurnOrigin::Person } else { TurnOrigin::Other }
+    }
+
+    /// Who wrote entry `id`, as input joining the running turn: `Person` only for a message the person typed in this
+    /// bot's own chat (`author: person`, stamped at write time by the chat's send RPC).
+    pub(super) fn input_origin(&self, id: &str) -> TurnOrigin {
+        if self.typed_by_person(id) { TurnOrigin::Person } else { TurnOrigin::Other }
+    }
+
+    fn typed_by_person(&self, id: &str) -> bool {
+        self.hub.store.entry(id).is_some_and(|e| {
+            e.kind == EntryKind::User.as_str() && e.bot_id == self.cfg.id && e.data["author"] == "person"
+        })
+    }
+
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
     pub(super) async fn start_turn(
         &mut self,
@@ -143,6 +170,7 @@ impl Actor {
         }
         self.lane = lane.clone();
         self.turn = Some(turn);
+        self.hub.begin_computer_turn(&self.cfg.id, self.turn_origin(entry_ids, hidden));
         // Only the user's own words feed memory: not another bot's, a room's or a routine's.
         let from_user = !hidden && self.source() == TurnSource::User;
         // A group chat's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).

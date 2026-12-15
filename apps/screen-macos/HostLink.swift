@@ -1,131 +1,133 @@
 import Foundation
-import Network
+import Security
 
 struct HelperError: LocalizedError {
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
 }
 
-/// JSON-RPC 2.0, one message per line, over the host's `~/.codync/screen.sock`.
-/// The host sends requests; we answer them and send notifications. Reconnects forever.
+enum SignedPeer {
+    static func matches(_ attributes: [String: Any], identifier: String) -> Bool {
+        let requirement = """
+        anchor apple generic and certificate leaf[subject.OU] = "J4BRDG56S5" and \
+        certificate leaf[field.1.2.840.113635.100.6.1.13] exists and identifier "\(identifier)"
+        """
+        var peer: SecCode?
+        var rule: SecRequirement?
+        return SecCodeCopyGuestWithAttributes(nil, attributes as CFDictionary, [], &peer) == errSecSuccess
+            && SecRequirementCreateWithString(requirement as CFString, [], &rule) == errSecSuccess
+            && SecCodeCheckValidity(peer!, [], rule) == errSecSuccess
+    }
+
+    static func connect(path: String, identifier: String) throws -> FileHandle {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let size = MemoryLayout<sockaddr_un>.size
+        guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else { throw HelperError("Screen socket path too long") }
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw POSIXError(.ENOTSOCK) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var one: Int32 = 1
+        guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0,
+              setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout.size(ofValue: one))) == 0,
+              withUnsafePointer(to: &address, { pointer in
+                  pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(size)) }
+              }) == 0 else { throw HelperError("Screen socket unavailable") }
+        try verify(fd: fd, identifier: identifier)
+        return handle
+    }
+
+    static func verify(fd: Int32, identifier: String) throws {
+        var token = audit_token_t()
+        var length = socklen_t(MemoryLayout.size(ofValue: token))
+        guard getsockopt(fd, 0, LOCAL_PEERTOKEN, &token, &length) == 0,
+              length == MemoryLayout.size(ofValue: token),
+              matches([kSecGuestAttributeAudit as String: Data(bytes: &token, count: Int(length))], identifier: identifier)
+        else { throw HelperError("Untrusted screen host") }
+    }
+}
+
+/// Authenticate the connected process on every reconnect, before status or command handling.
 @MainActor
 final class HostLink {
     typealias Handler = @MainActor (_ method: String, _ params: [String: Any]) async throws -> Any
-
-    /// Answers the host's requests.
     var handler: Handler?
-    private var connection: NWConnection?
-    private let endpoint: NWEndpoint
-    private var reconnectTask: Task<Void, Never>?
-    private var buffer = Data()
-    private(set) var isConnected = false
-    /// Runs on every (re)connect: the host forgets us when we drop.
     var onConnect: (@MainActor () -> Void)?
     var onDisconnect: (@MainActor () -> Void)?
+    private var connection: FileHandle?
+    private let connect: () throws -> FileHandle
+    private var reconnectTask: Task<Void, Never>?
+    private var buffer = Data()
+    private var reportedFailure = false
+    var isConnected: Bool { connection != nil }
+    private let writes = DispatchQueue(label: "screen.host.write")
 
-    static var socketPath: String {
-        let base = ProcessInfo.processInfo.environment["CODYNC_HOME"] ?? NSHomeDirectory() + "/" + (Bundle.main.object(forInfoDictionaryKey: "CodyncDataFolder") as? String ?? ".nimbus-host")
-        return base + "/screen.sock"
-    }
-
-    init(endpoint: NWEndpoint? = nil) {
-        self.endpoint = endpoint ?? .unix(path: Self.socketPath)
+    init(connect: @escaping () throws -> FileHandle) {
+        self.connect = connect
     }
 
     func start() {
         reconnectTask?.cancel()
-        reconnectTask = nil
         guard connection == nil else { return }
-        let c = NWConnection(to: endpoint, using: .tcp)
-        connection = c
-        c.stateUpdateHandler = { [weak self] state in
-            MainActor.assumeIsolated { self?.changed(state, of: c) }
+        do {
+            let handle = try connect()
+            reportedFailure = false
+            connection = handle
+            buffer = Data()
+            handle.readabilityHandler = { [weak self] socket in
+                let data = socket.availableData
+                DispatchQueue.main.async { self?.receive(data, on: socket) }
+            }
+            onConnect?()
+        } catch {
+            if !reportedFailure { NSLog("Nimbus screen connection failed: %@", error.localizedDescription) }
+            reportedFailure = true
+            reconnect()
         }
-        c.start(queue: .main)
     }
 
     func stop() {
         reconnectTask?.cancel()
-        reconnectTask = nil
-        if let c = connection {
-            connection = nil
-            c.stateUpdateHandler = nil
-            c.cancel()
-        }
-        isConnected = false
-        onDisconnect?()
-    }
-
-    private func changed(_ state: NWConnection.State, of c: NWConnection) {
-        guard c === connection else { return }
-        switch state {
-        case .ready:
-            isConnected = true
-            buffer = Data()
-            receive(on: c)
-            onConnect?()
-        case .waiting, .failed:
-            // The host isn't running (yet): try again shortly.
-            drop(c)
-        default:
-            break
-        }
-    }
-
-    private func drop(_ c: NWConnection) {
-        guard c === connection else { return }
-        isConnected = false
-        onDisconnect?()
+        connection?.readabilityHandler = nil
+        if let connection { shutdown(connection.fileDescriptor, SHUT_RDWR) }
         connection = nil
-        c.stateUpdateHandler = nil
-        c.cancel()
+        onDisconnect?()
+    }
+
+    private func reconnect() {
+        stop()
         reconnectTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             self?.start()
         }
     }
 
-    private func receive(on c: NWConnection) {
-        c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, done, error in
-            MainActor.assumeIsolated {
-                guard let self, c === self.connection else { return }
-                if let data {
-                    self.buffer.append(data)
-                    self.drain(on: c)
-                }
-                if done || error != nil {
-                    self.drop(c)
-                } else {
-                    self.receive(on: c)
-                }
-            }
-        }
-    }
-
-    private func drain(on c: NWConnection) {
+    private func receive(_ data: Data, on c: FileHandle) {
+        guard connection === c else { return }
+        guard !data.isEmpty, buffer.count + data.count <= 4 << 20 else { reconnect(); return }
+        buffer.append(data)
         while let nl = buffer.firstIndex(of: 0x0A) {
             let line = buffer[buffer.startIndex..<nl]
             buffer.removeSubrange(buffer.startIndex...nl)
             guard let msg = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
-                  let method = msg["method"] as? String
-            else { continue }
-            let id = msg["id"].map { "\($0)" }
-            let params = msg["params"] as? [String: Any] ?? [:]
+                  let method = msg["method"] as? String else { continue }
+            let id = msg["id"] as? Int
+            var params = msg["params"] as? [String: Any] ?? [:]
+            if method == "computer" { params["request"] = id }
             Task { await self.run(method, params, id: id, on: c) }
         }
     }
 
-    private func run(_ method: String, _ params: [String: Any], id: String?, on c: NWConnection) async {
-        guard c === connection, isConnected else { return }
+    private func run(_ method: String, _ params: [String: Any], id: Int?, on c: FileHandle) async {
+        guard c === connection else { return }
         do {
             guard let handler else { throw HelperError("not ready") }
             let result = try await handler(method, params)
-            guard c === connection, isConnected else { return }
-            if let id { send(["jsonrpc": "2.0", "id": Int(id) ?? 0, "result": result]) }
+            if c === connection, let id { send(["jsonrpc": "2.0", "id": id, "result": result]) }
         } catch {
-            guard c === connection, isConnected else { return }
-            if let id {
-                send(["jsonrpc": "2.0", "id": Int(id) ?? 0, "error": ["code": -32000, "message": error.localizedDescription]])
+            if c === connection, let id {
+                send(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": error.localizedDescription]])
             }
         }
     }
@@ -135,12 +137,14 @@ final class HostLink {
     }
 
     private func send(_ msg: [String: Any]) {
-        guard let connection, isConnected, var data = try? JSONSerialization.data(withJSONObject: msg) else { return }
-        data.append(0x0A)
-        connection.send(content: data, completion: .contentProcessed { [weak self] error in
-            if error != nil {
-                MainActor.assumeIsolated { self?.drop(connection) }
+        guard let connection, let data = try? JSONSerialization.data(withJSONObject: msg) else { return }
+        writes.async { [weak self] in
+            do { try connection.write(contentsOf: data + [0x0A]) }
+            catch {
+                DispatchQueue.main.async {
+                    if self?.connection === connection { self?.reconnect() }
+                }
             }
-        })
+        }
     }
 }

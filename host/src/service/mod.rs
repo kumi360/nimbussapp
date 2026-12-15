@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 mod addresses;
 pub use addresses::{addresses, interface_addresses, is_tailscale, public_addresses};
 pub mod bind;
+#[cfg(target_os = "macos")]
+pub mod role;
 
 #[cfg(unix)]
 mod unix;

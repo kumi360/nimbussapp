@@ -59,8 +59,9 @@ struct PermissionCard: View {
         }
     }
 
+    /// A computer step runs on the Mac it acts on, not on the server that asks.
     private var whereText: String {
-        L10n.fill(L10n.tr("Runs on {name}{path}"), ["name": hostName, "path": d.cwd.map { " · \(($0 as NSString).lastPathComponent)" } ?? ""])
+        L10n.fill(L10n.tr("Runs on {name}{path}"), ["name": d.computer?.mac ?? hostName, "path": d.cwd.map { " · \(($0 as NSString).lastPathComponent)" } ?? ""])
     }
 
     private var card: some View {

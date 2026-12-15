@@ -31,8 +31,22 @@ test('guidance names what is missing, in the phrases the apps already translate'
   assert.equal(screenGuidance(ready, same), 'Computer access is ready.')
   assert.match(screenGuidance({ ...ready, enabled: false }, same), /^Remote screen is off\. On the computer/)
   assert.match(screenGuidance({ ...ready, input: false }, same), /^Choose a screen and allow control/)
-  assert.match(screenGuidance({ ...ready, platform: 'macos', input: false }, same), /^Allow computer control for Nimbus Screen\./)
+  assert.match(screenGuidance({ ...ready, platform: 'macos', input: false }, same), /^Allow computer control for Nimbus\. macOS may call this/)
   assert.match(screenGuidance({ ...ready, platform: 'windows' }, same), /not available on Windows yet/)
+})
+
+test('macOS guidance names the one app Privacy & Security lists, never a separate screen app', () => {
+  const mac: ScreenState = { ...ready, platform: 'macos' }
+  // A Mac that doesn't say which app holds its grants holds them as Nimbus.
+  assert.match(screenGuidance({ ...mac, capture: false }, same), /^Allow screen recording for Nimbus\. On the computer/)
+  assert.match(screenGuidance({ ...mac, capture: false, input: false }, same), /^Allow screen recording for Nimbus\. /, 'recording is asked for first')
+  // The development app is listed under its own name, which its helper reports.
+  assert.match(screenGuidance({ ...mac, capture: false, permissionApp: 'Nimbus Dev' }, same), /^Allow screen recording for Nimbus Dev\. /)
+  assert.match(screenGuidance({ ...mac, input: false, permissionApp: 'Nimbus Dev' }, same), /^Allow computer control for Nimbus Dev\. /)
+  for (const capture of [false, true]) for (const input of [false, true]) {
+    assert.doesNotMatch(screenGuidance({ ...mac, capture, input }, same), /Nimbus ?Screen|Login Items/i)
+  }
+  assert.equal(screenGuidance(mac, same), 'Computer access is ready.')
 })
 
 test('the picture says what keeps it away, a sleeping cloud computer first', () => {

@@ -17,6 +17,8 @@ export type HostState =
   | { kind: 'starting' }
   | { kind: 'running' }
   | { kind: 'failed'; message: string }
+  /** The device role (NB-003): this Mac runs no host of its own; servers reached over SSH or the relay hold the chats. */
+  | { kind: 'device' }
 
 /** This computer's own host, once it answered. */
 export interface LocalHost {
@@ -167,6 +169,17 @@ export type WindowCommand =
   | { kind: 'voiceKey'; key: VoiceKey }
   /** The chat window was shown again after being hidden (`window_opened`). */
   | { kind: 'windowOpened' }
+  /** The device role has a question for the person (`DevicePrompt`): the window reads it with `devicePrompt()`. */
+  | { kind: 'devicePrompt' }
+
+/** The device role's questions (NB-003 B10), asked in the chat window's own dialog: the window is shown without
+ *  taking focus and no notification is needed. `token` binds the answer to this question only. */
+export type DevicePrompt =
+  /** The opt-in for a pinned management server: its pinned name and full computer ID. Not Now is the default. */
+  | { kind: 'allow'; token: string; name: string; computerId: string }
+  | { kind: 'disconnect'; token: string; name: string; computerId: string }
+  /** An outcome to read (an enrollment that failed, a disconnect that couldn't be saved). */
+  | { kind: 'notice'; token: string; title: string; message: string }
 
 /** The app's own updates (electron-updater, release builds only). */
 export interface UpdateState {
@@ -349,6 +362,10 @@ export interface CodyncBridge {
     /** Brings the chat window forward (a phone waits for this computer to let it in). */
     showWindow(): void
     onCommand(cb: (command: WindowCommand) => void): () => void
+    /** The device role's open question, or null (always null outside the device role). */
+    devicePrompt(): Promise<DevicePrompt | null>
+    /** Answers the question `token` names; an answer to any other question is ignored. */
+    answerDevicePrompt(token: string, yes: boolean): void
     resetAllData(): Promise<void>
     setLaunchAtLogin(on: boolean): Promise<boolean>
     appearance(): Promise<Appearance>
@@ -362,9 +379,9 @@ export interface CodyncBridge {
      * (`codync://…`), like ASWebAuthenticationSession. Rejects when cancelled or timed out.
      */
     authenticate(url: string, scheme: string): Promise<string>
-    /** macOS: registers or removes the Codync Screen agent (SMAppService). */
+    /** macOS: starts or stops the bundled `nimbus-screen` helper (`Contents/Helpers`). */
     screenAgentState(): Promise<ScreenAgentState>
-    setScreenAgent(on: boolean): Promise<{ needsApproval: boolean }>
-    syncScreenAgent(enabled: boolean): Promise<{ needsApproval: boolean }>
+    setScreenAgent(on: boolean): Promise<void>
+    syncScreenAgent(enabled: boolean): Promise<void>
   }
 }

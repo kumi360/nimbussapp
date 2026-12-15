@@ -57,6 +57,10 @@ export interface SSHAttachment {
   computer: { id: string; name: string; signKey: string; boxKey: string | null }
   baseURL: string
   token: string
+  /** The computer-use node protocol the server's loopback `/health` names (NB-003), only a hint before the local
+   *  Allow: null while it is in an account and enrolls no Mac; absent from a server that predates it (or a malformed
+   *  value). */
+  nodeProtocol?: number | null
 }
 
 export interface SSHState {

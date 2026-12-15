@@ -57,6 +57,10 @@ pub enum Server {
     Network,
 }
 
+#[cfg(target_os = "macos")]
+const INSTRUCTIONS: &str = "Use list_apps, list_windows and get_window_state. Act only on qualified ref_id controls in the background. Verify the actual effect in a fresh window state. Never retry unverified input, use physical input, enter credentials or approve payments.";
+
+#[cfg(not(target_os = "macos"))]
 const INSTRUCTIONS: &str = "Operate this computer's apps like a person would, in the background where you can: \
 find the window (list_windows, list_apps, launch_app), look at it (get_window_state: its controls and a screenshot), \
 act on a control by its element_token, then look again. Use pixel coordinates only for what has no control. \
@@ -394,8 +398,12 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Connectors => ("connectorCall", Duration::from_secs(90)),
         Server::Routines => ("routineCall", Duration::from_secs(30)),
         Server::Workflows => ("workflowCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
-        // A computer call may first wait for the computer lock.
-        Server::Computer => ("computerCall", crate::screen::WAIT + Duration::from_mins(1)),
+        // A computer call may first wait for the computer lock, or on another Mac for its approval card.
+        Server::Computer => (
+            "computerCall",
+            (crate::screen::WAIT + Duration::from_mins(1))
+                .max(crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_mins(2)),
+        ),
         // Starting a dev server may wait on an approval card, then for its port.
         Server::Chat if params["name"] == crate::dev_servers::START => {
             ("chatCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(25))

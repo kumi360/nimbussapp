@@ -108,6 +108,7 @@ impl Actor {
             Cmd::TaskOver => {}
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::Approve { title, detail, reply } => self.ask_approval(&title, &detail, reply),
+            Cmd::ApproveComputer { title, detail, mac, reply } => self.ask_computer(&title, &detail, &mac, reply),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // workflow steps still run, each in its own.
@@ -310,6 +311,9 @@ impl Actor {
             return;
         }
         self.stop_requested = true;
+        // Before anything waits: a computer call the agent makes while it winds down finds no turn, so it neither
+        // runs by Always allow nor raises a card.
+        self.hub.end_computer_turn(&self.cfg.id);
         self.expire_decisions(crate::chat::decision::Expiry::Stopped);
         self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();

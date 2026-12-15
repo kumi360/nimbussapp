@@ -16,15 +16,8 @@ mac:
       arch: arm64
   identity: null
   timestamp: none
-  signIgnore:
-    - NimbusDevScreen\.app/Contents/Helpers/cua-driver$
   artifactName: nimbus-dev-macos.${ext}
   notarize: false
-  extraFiles:
-    - from: build/native/NimbusDevScreen.app
-      to: Library/LoginItems/NimbusDevScreen.app
-    - from: resources/mac/app.nimbus.mac.dev.screen.plist
-      to: Library/LaunchAgents/app.nimbus.mac.dev.screen.plist
 dmg:
   artifactName: nimbus-dev-macos.dmg
 linux:

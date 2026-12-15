@@ -49,6 +49,9 @@ const LOCAL_ONLY: &[&str] = &[
     "importBots",
     "exportBots",
     "pairing",
+    // Enrolling a Mac as a computer this server's bots may operate: asked over the owner's pinned SSH connection.
+    "deviceOffer",
+    "setDeviceAutoApprove",
     "computerCall",
     "computerTools",
     "chatCall",
@@ -107,6 +110,10 @@ const LOCAL_ONLY: &[&str] = &[
     "setNetworkRules",
     "setAccessRules",
 ];
+/// Replies only an enrolled computer sends, on its own `nodeComputer` subscription's channel.
+pub const NODE_REPLIES: &[&str] = &["nodeResult", "nodeStopped", "nodeReady"];
+/// Everything an enrolled computer may call: its replies, and leaving.
+const NODE: &[&str] = &["nodeResult", "nodeStopped", "nodeReady", "forgetDevice"];
 const SCREEN: &[&str] =
     &["screenPrepare", "screenOffer", "screenClose", "screenTakeover", "screenCandidate", "screenCandidates"];
 
@@ -124,14 +131,38 @@ impl std::error::Error for Forbidden {}
 
 pub fn permit(caller: &Caller, method: &str) -> Result<(), Forbidden> {
     let ok = match caller {
-        Caller::Local => method != "pair",
+        Caller::Local => method != "pair" && !NODE_REPLIES.contains(&method),
         Caller::Pairing { .. } => false,
+        Caller::Device { scopes, .. } if scopes.contains(&Scope::Node) => NODE.contains(&method),
         Caller::Device { scopes, .. } => {
             let needs = if SCREEN.contains(&method) { Scope::Screen } else { Scope::Control };
-            !LOCAL_ONLY.contains(&method) && method != "pair" && scopes.contains(&needs)
+            !LOCAL_ONLY.contains(&method)
+                && !NODE_REPLIES.contains(&method)
+                && method != "pair"
+                && scopes.contains(&needs)
         }
     };
     if ok { Ok(()) } else { Err(Forbidden) }
+}
+
+/// Which channel subscriptions a caller may open: `nodeComputer` for an enrolled computer only, everything else
+/// (`events`, `term`, `screenCandidates`) never for one.
+pub fn permit_sub(caller: &Caller, kind: &str) -> Result<(), Forbidden> {
+    let ok = match caller {
+        Caller::Device { scopes, .. } if scopes.contains(&Scope::Node) => kind == "nodeComputer",
+        Caller::Device { scopes, .. } => match kind {
+            "events" | "term" => scopes.contains(&Scope::Control),
+            "screenCandidates" => scopes.contains(&Scope::Screen),
+            _ => false,
+        },
+        Caller::Local | Caller::Pairing { .. } => false,
+    };
+    if ok { Ok(()) } else { Err(Forbidden) }
+}
+
+/// Whether `key` is an enrolled computer that may take steps right now.
+pub fn is_node(hub: &Hub, key: &str) -> bool {
+    authorize(hub, key).is_ok_and(|d| d.scopes == [Scope::Node])
 }
 
 /// Why a channel refuses a device (`reject.code`).
@@ -193,6 +224,8 @@ pub fn may_view_screen(hub: &Hub, key: &str) -> bool {
 // MARK: pairing codes
 
 const CODE_TTL_MS: i64 = 10 * 60 * 1000;
+/// An enrollment code (`deviceOffer`) lives five minutes.
+const NODE_CODE_TTL_MS: i64 = 5 * 60 * 1000;
 const MAX_CODES: usize = 5;
 const PER_SOURCE_PER_MINUTE: usize = 3;
 const TOTAL_PER_MINUTE: usize = 10;
@@ -200,6 +233,15 @@ const TOTAL_PER_MINUTE: usize = 10;
 struct PairingCode {
     code: [u8; 16],
     expires_at: i64,
+    /// Set for an enrollment code: only this device key may use it, and it lets in a computer, never a phone.
+    node: Option<NodeOffer>,
+}
+
+/// Who an enrollment code was offered to, over the owner's pinned SSH connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeOffer {
+    pub key: String,
+    pub name: String,
 }
 
 /// One-time QR codes (memory only) and the attempt limits that guard them.
@@ -229,8 +271,37 @@ impl Pairing {
         }
         let code = crypto::random::<16>();
         let expires_at = now + CODE_TTL_MS;
-        self.codes.push(PairingCode { code, expires_at });
+        self.codes.push(PairingCode { code, expires_at, node: None });
         Issued { code: crypto::b64(&code), expires_at }
+    }
+
+    /// A new enrollment code bound to `offer.key`; an older unused one for the same key goes.
+    pub fn issue_node(&mut self, offer: NodeOffer) -> Issued {
+        let now = now_ms();
+        self.prune(now);
+        self.codes.retain(|c| c.node.as_ref().is_none_or(|n| n.key != offer.key));
+        if self.codes.len() >= MAX_CODES {
+            self.codes.remove(0);
+        }
+        let code = crypto::random::<16>();
+        let expires_at = now + NODE_CODE_TTL_MS;
+        self.codes.push(PairingCode { code, expires_at, node: Some(offer) });
+        Issued { code: crypto::b64(&code), expires_at }
+    }
+
+    /// Whether `code` is a live enrollment code (for any key), without using it up.
+    pub fn is_node_code(&mut self, code: &str) -> bool {
+        self.find(code).is_some_and(|i| self.codes[i].node.is_some())
+    }
+
+    /// Uses up the enrollment code `code` if it is live and was offered to `key`: who it was offered to.
+    pub fn redeem_node(&mut self, code: &str, key: &str) -> Option<NodeOffer> {
+        let i = self.find(code)?;
+        let bound = self.codes[i].node.as_ref().is_some_and(|n| crypto::ct_eq(n.key.as_bytes(), key.as_bytes()));
+        if !bound {
+            return None;
+        }
+        self.codes.remove(i).node
     }
 
     /// The live codes as ACL offers: `(offerId, expiresAt)`.
@@ -257,14 +328,20 @@ impl Pairing {
         true
     }
 
-    /// Whether `code` is live, without using it up.
+    /// Whether `code` is a live phone pairing code, without using it up (enrollment codes never are).
     pub fn valid(&mut self, code: &str) -> bool {
-        self.find(code).is_some()
+        self.find(code).is_some_and(|i| self.codes[i].node.is_none())
     }
 
-    /// Uses up `code` if it is valid.
+    /// Uses up the phone pairing code `code` if it is valid.
     pub fn redeem(&mut self, code: &str) -> bool {
-        self.find(code).map(|i| self.codes.remove(i)).is_some()
+        match self.find(code) {
+            Some(i) if self.codes[i].node.is_none() => {
+                self.codes.remove(i);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Where `code` is among the live codes (constant-time over every one).
@@ -349,5 +426,173 @@ mod tests {
         assert!(!p.attempt("1.2.3.4"));
         assert!((0..7).all(|i| p.attempt(&format!("link{i}"))));
         assert!(!p.attempt("fresh"), "ten per minute across the host");
+    }
+
+    // MARK: enrolled computers (NB-003)
+
+    fn device(scopes: &[Scope]) -> Caller {
+        Caller::Device { key: "k".into(), scopes: scopes.to_vec() }
+    }
+
+    fn offer_to(key: &str) -> NodeOffer {
+        NodeOffer { key: key.to_owned(), name: "Studio Mac".into() }
+    }
+
+    #[test]
+    fn an_enrolled_computer_may_only_answer_and_leave() {
+        let node = device(&[Scope::Node]);
+        for m in NODE_REPLIES.iter().chain(&["forgetDevice"]) {
+            assert!(permit(&node, m).is_ok(), "{m} is what an enrolled computer is for");
+        }
+        // Everything a phone, a screen viewer or this computer itself may do is closed to it.
+        let others = [
+            "hello",
+            "send",
+            "bots",
+            "sessions",
+            "updateBot",
+            "joinAccount",
+            "networkView",
+            "mcpClients",
+            "mcpClientRevoke",
+            "installHostUpdate",
+            "screenStatus",
+            "pair",
+            "nodeComputer",
+            "nodeCancel",
+            "step",
+            "NodeResult",
+            "noderesult",
+            "nodeResult ",
+            "",
+        ];
+        for m in LOCAL_ONLY.iter().chain(SCREEN).chain(&others) {
+            assert!(permit(&node, m).is_err(), "{m:?} is not for an enrolled computer");
+        }
+        // Holding other scopes as well opens nothing more: a key that is a node is only ever a node.
+        for scopes in [vec![Scope::Node, Scope::Control], vec![Scope::Control, Scope::Screen, Scope::Node]] {
+            let mixed = device(&scopes);
+            for m in ["send", "hello", "screenOffer", "screenStatus", "devices", "deviceOffer", "pair"] {
+                assert!(permit(&mixed, m).is_err(), "{m} with {scopes:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_an_enrolled_computer_may_send_its_replies() {
+        let callers = [
+            ("this computer", Caller::Local),
+            ("a pairing channel", Caller::Pairing { key: "k".into() }),
+            ("a phone", device(&[Scope::Control, Scope::Screen])),
+            ("a control-only phone", device(&[Scope::Control])),
+            ("a screen-only viewer", device(&[Scope::Screen])),
+            ("a device with no scope", device(&[])),
+        ];
+        for (who, caller) in &callers {
+            for m in NODE_REPLIES {
+                assert!(permit(caller, m).is_err(), "{who} can't send {m}");
+            }
+        }
+        // Enrolling a Mac, its Always allow and the steps themselves are asked at the server: never by a phone,
+        // never by a Mac.
+        for m in ["deviceOffer", "setDeviceAutoApprove", "computerCall", "computerTools"] {
+            assert!(permit(&Caller::Local, m).is_ok(), "{m} is asked at the server");
+            for (who, caller) in &callers[1..] {
+                assert!(permit(caller, m).is_err(), "{who} can't call {m}");
+            }
+            assert!(permit(&device(&[Scope::Node]), m).is_err(), "an enrolled computer can't call {m}");
+        }
+        assert!(permit(&device(&[Scope::Control]), "forgetDevice").is_ok(), "a phone still forgets itself");
+    }
+
+    #[test]
+    fn only_an_enrolled_computer_subscribes_as_one_and_to_nothing_else() {
+        let node = device(&[Scope::Node]);
+        assert!(permit_sub(&node, "nodeComputer").is_ok());
+        for kind in ["events", "term", "screenCandidates", "nodecomputer", "nodeComputer ", "node", ""] {
+            assert!(permit_sub(&node, kind).is_err(), "{kind:?} is not for an enrolled computer");
+        }
+        let mixed = device(&[Scope::Node, Scope::Control, Scope::Screen]);
+        for kind in ["events", "term", "screenCandidates"] {
+            assert!(permit_sub(&mixed, kind).is_err(), "{kind}: a key that is a node is only ever a node");
+        }
+
+        let phone = device(&[Scope::Control, Scope::Screen]);
+        for kind in ["events", "term", "screenCandidates"] {
+            assert!(permit_sub(&phone, kind).is_ok(), "a phone still opens {kind}");
+        }
+        assert!(permit_sub(&device(&[Scope::Control]), "screenCandidates").is_err(), "screen needs the screen scope");
+        assert!(permit_sub(&device(&[Scope::Screen]), "events").is_err(), "events need the control scope");
+        assert!(permit_sub(&device(&[Scope::Screen]), "term").is_err(), "a terminal needs the control scope");
+
+        let pairing = Caller::Pairing { key: "k".into() };
+        let others = [phone, device(&[Scope::Control]), device(&[Scope::Screen]), device(&[]), Caller::Local, pairing];
+        for caller in &others {
+            assert!(permit_sub(caller, "nodeComputer").is_err(), "only an enrolled computer links as one");
+            assert!(permit_sub(caller, "made-up").is_err());
+        }
+    }
+
+    #[test]
+    fn an_enrollment_code_is_for_one_key_once_and_never_a_phone_code() {
+        let mut p = Pairing::default();
+        let before = now_ms();
+        let issued = p.issue_node(offer_to("mac-key"));
+        let lives = issued.expires_at - before;
+        assert!((300_000..=301_000).contains(&lives), "an enrollment code lives five minutes, not {lives} ms");
+        assert!(p.is_node_code(&issued.code) && p.is_node_code(&issued.code), "checking doesn't use it up");
+
+        // It is not a phone's code...
+        assert!(!p.valid(&issued.code));
+        assert!(!p.redeem(&issued.code));
+        // ...and not for another key, however close.
+        for key in ["phone-key", "mac-key ", "mac-ke", "Mac-key", ""] {
+            assert_eq!(p.redeem_node(&issued.code, key), None, "{key:?} was not offered this code");
+        }
+        assert_eq!(p.redeem_node("CAgICAgICAgICAgICAgICA", "mac-key"), None);
+        assert_eq!(p.redeem_node("not a code", "mac-key"), None);
+        assert!(p.is_node_code(&issued.code), "none of those tries used it up");
+
+        assert_eq!(p.redeem_node(&issued.code, "mac-key"), Some(offer_to("mac-key")));
+        assert_eq!(p.redeem_node(&issued.code, "mac-key"), None, "single use");
+        assert!(!p.is_node_code(&issued.code));
+        assert!(!p.open());
+    }
+
+    #[test]
+    fn a_phone_code_enrolls_no_computer() {
+        let mut p = Pairing::default();
+        let phone = p.issue();
+        assert!(!p.is_node_code(&phone.code));
+        assert_eq!(p.redeem_node(&phone.code, "mac-key"), None);
+        assert!(p.valid(&phone.code), "the try doesn't use the phone's code up");
+        assert!(p.redeem(&phone.code));
+    }
+
+    #[test]
+    fn a_new_enrollment_code_replaces_only_the_same_keys_older_one() {
+        let mut p = Pairing::default();
+        let phone = p.issue();
+        let old = p.issue_node(offer_to("mac-a"));
+        let other = p.issue_node(offer_to("mac-b"));
+        let new = p.issue_node(NodeOffer { key: "mac-a".into(), name: "Renamed Mac".into() });
+        assert_ne!(old.code, new.code);
+        assert_eq!(p.redeem_node(&old.code, "mac-a"), None, "the older code for that key is gone");
+        assert!(p.valid(&phone.code), "the phone's code is untouched");
+        assert_eq!(p.redeem_node(&new.code, "mac-b"), None, "each code stays bound to its own key");
+        assert_eq!(p.redeem_node(&other.code, "mac-a"), None);
+        assert_eq!(p.redeem_node(&other.code, "mac-b"), Some(offer_to("mac-b")));
+        assert_eq!(p.redeem_node(&new.code, "mac-a").map(|offer| offer.name), Some("Renamed Mac".to_owned()));
+        assert!(p.redeem(&phone.code));
+    }
+
+    #[test]
+    fn an_expired_enrollment_code_is_refused() {
+        let mut p = Pairing::default();
+        let issued = p.issue_node(offer_to("mac-key"));
+        p.codes[0].expires_at = now_ms() - 1;
+        assert!(!p.is_node_code(&issued.code));
+        assert_eq!(p.redeem_node(&issued.code, "mac-key"), None, "expired");
+        assert!(!p.open());
     }
 }

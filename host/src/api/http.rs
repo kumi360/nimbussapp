@@ -124,6 +124,13 @@ async fn health(
         health["binaryHash"] = json!(binary.map(|(_, hash)| hash));
         health["busy"] = hub.busy().into();
         health["updateRequested"] = crate::update::app_requested().into();
+        // Computer use (NB-003): the node protocol a Mac may enroll with, or null while this server is in an account
+        // and enrolls none. Only a hint before the Mac's local Allow; `deviceOffer` stays authoritative.
+        health["nodeProtocol"] = if crate::remote::owner::owner(&hub.store).is_some() {
+            Value::Null
+        } else {
+            crate::remote::nodes::PROTOCOL.into()
+        };
     }
     Json(health)
 }

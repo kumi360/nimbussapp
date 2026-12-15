@@ -3,8 +3,11 @@ import { test } from 'node:test'
 import type { ScreenState } from '../../shared/models'
 import { accessPages, accessPageReady, resumedPage } from './access-onboarding.ts'
 
-test('macOS setup combines three permissions without upstream GitHub star page', () => {
-  assert.deepEqual(accessPages('darwin').map((page) => page.id), ['helper', 'capture', 'input'])
+test('macOS setup asks only for the two Nimbus grants: no helper or Login Items page and no upstream GitHub star page', () => {
+  const pages = accessPages('darwin')
+  assert.deepEqual(pages.map((page) => page.id), ['capture', 'input'])
+  // Privacy & Security lists one app, Nimbus: no page may send the user looking for a second one.
+  for (const page of pages) assert.doesNotMatch(page.label, /Nimbus ?Screen|Codync ?Screen|Login Items|background/i)
 })
 
 test('other desktops only show supported permissions', () => {
@@ -18,7 +21,11 @@ test('a completed permission can continue before the whole computer is ready', (
   assert.equal(accessPageReady('capture', 'input', screen), true)
   assert.equal(accessPageReady('input', 'input', screen), false)
   assert.equal(accessPageReady('portal', 'portal', screen), false)
-  assert.equal(accessPageReady('helper', 'background', screen), false)
+  // The helper page (Linux) stays open until the helper is both switched on and running.
+  assert.equal(accessPageReady('helper', 'enable', screen), false)
+  assert.equal(accessPageReady('helper', 'helper', screen), false)
+  assert.equal(accessPageReady('helper', 'input', { ...screen, connected: false }), false)
+  assert.equal(accessPageReady('helper', 'input', { ...screen, enabled: false }), false)
   assert.equal(accessPageReady('capture', 'host', screen), false)
   assert.equal(accessPageReady('capture', 'unavailable', screen), false)
   assert.equal(accessPageReady('helper', 'host', null), false)
@@ -34,6 +41,8 @@ test('reopening mid-setup returns to the saved page, or past it once its permiss
   // Still waiting for the host or the helper: no decision yet.
   assert.equal(resumedPage(pages, 'capture', 'host', null), null)
   assert.equal(resumedPage(pages, 'capture', 'helper', { ...screen, connected: false }), null)
+  // Nimbus has not started its helper yet (a relaunch, before the launch sync): no decision either.
+  assert.equal(resumedPage(pages, 'input', 'enable', { ...screen, capture: true }), null)
   // A helper that just reconnected reads as connected with nothing granted until its first status.
   assert.equal(resumedPage(pages, 'capture', 'capture', { ...screen, platform: '' }), null)
   // Windows has no helper: its one page is decided by the host alone.

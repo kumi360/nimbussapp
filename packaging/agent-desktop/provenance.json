@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "repository": "git@github.com:kumi360/agent-desktop.git",
+  "commit": "d7be71f9139474ff8a0bf7852c210001a37d08e8",
+  "version": "1.3.1",
+  "target": "darwin-arm64",
+  "builtAt": "2026-12-06T01:33:05.683Z",
+  "binaries": {
+    "agent-desktop": {
+      "sha256": "0c2d9617f56b2cb36c9e52ebce9710f4787856bbdd8d29b912d8b52125f2192d",
+      "size": 4343200
+    },
+    "agent-desktop-macos-helper": {
+      "sha256": "765532d98100084862f7f5b7eb501e1d3ea18f96f93db0a130b4ffb6d0459c46",
+      "size": 529696
+    }
+  }
+}
