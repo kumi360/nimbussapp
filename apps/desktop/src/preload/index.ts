@@ -182,6 +182,7 @@ const bridge: CodyncBridge = {
     onCommand: (cb: (c: WindowCommand) => void) => listen('app:command', cb),
     devicePrompt: () => ipcRenderer.invoke('device:prompt'),
     answerDevicePrompt: (token, yes) => ipcRenderer.send('device:answer', token, yes),
+    deviceAccess: () => ipcRenderer.invoke('device:access'),
     resetAllData: () => ipcRenderer.invoke('app:resetAllData'),
     setLaunchAtLogin: (on) => ipcRenderer.invoke('app:setLaunchAtLogin', on),
     appearance: () => ipcRenderer.invoke('app:appearance'),

@@ -169,6 +169,7 @@ const bridge: CodyncBridge = {
     onCommand: none,
     devicePrompt: async () => null,
     answerDevicePrompt() {},
+    deviceAccess: async () => null,
     resetAllData: async () => {},
     setLaunchAtLogin: async () => false,
     appearance: async () => 'system',

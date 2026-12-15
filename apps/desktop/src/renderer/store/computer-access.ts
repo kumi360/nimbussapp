@@ -1,4 +1,4 @@
-import { computerAccessStep, computerPermissionSettings, type ComputerPermission, type ScreenAgentState } from '@shared/computer-access'
+import { computerAccessStep, computerPermissionSettings, type ComputerPermission, type DeviceAccess, type ScreenAgentState } from '@shared/computer-access'
 import { normalizeScreen, type ScreenState } from '@shared/models'
 import { Observable } from '../lib/observable'
 import type { AppModel } from './app-model'
@@ -7,6 +7,10 @@ import type { AppModel } from './app-model'
 export class ComputerAccess extends Observable {
   screen: ScreenState | null = null
   agent: ScreenAgentState | null = null
+  /** A device-role Mac's own state (no local host there); null on any other Mac. */
+  device: DeviceAccess | null = null
+  /** False until the first check finishes: before it, whether this Mac has a local host or is a device isn't known. */
+  checked = false
   busy: ComputerPermission | 'enable' | null = null
   private checkError: string | null = null
   private actionError: string | null = null
@@ -18,7 +22,7 @@ export class ComputerAccess extends Observable {
   constructor(app: AppModel) { super(); this.app = app }
 
   get step() {
-    return computerAccessStep(window.codync.platform, this.app.local?.connection.kind === 'online', this.screen, this.agent)
+    return computerAccessStep(window.codync.platform, this.app.local?.connection.kind === 'online', this.screen, this.agent, this.device)
   }
 
   get helperName() { return this.screen?.permissionApp || 'Nimbus' }
@@ -31,7 +35,9 @@ export class ComputerAccess extends Observable {
     try {
       const local = this.app.local
       this.agent = await window.codync.app.screenAgentState()
-      if (local?.client && local.connection.kind === 'online') {
+      this.device = await window.codync.app.deviceAccess()
+      if (this.device) this.screen = null
+      else if (local?.client && local.connection.kind === 'online') {
         this.screen = normalizeScreen(await local.client.call<ScreenState>('screenStatus', {}))
       } else this.screen = null
       this.checkError = null
@@ -44,6 +50,7 @@ export class ComputerAccess extends Observable {
       this.checkError = message(error)
     } finally {
       this.refreshing = false
+      this.checked = true
       this.changed()
     }
   }

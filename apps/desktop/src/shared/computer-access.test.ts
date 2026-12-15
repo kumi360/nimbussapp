@@ -62,3 +62,29 @@ test('Linux requests a portal session and Windows never asks for macOS grants', 
   assert.equal(computerAccessStep('linux', true, { ...screen, capture: true, input: true }, null), 'ready')
   assert.equal(computerAccessStep('win32', true, { ...screen, connected: false, enabled: false }, null), 'ready')
 })
+
+test('a device-role Mac follows device-node only: ready, or the device step whatever the host inputs say', () => {
+  const ready = { ready: true, reason: null }
+  const missing = { ready: false, reason: 'Allow Screen Recording and Accessibility for Nimbus.' }
+  const granted = { ...screen, capture: true, input: true }
+  for (const platform of ['darwin', 'linux', 'win32']) for (const online of [false, true]) {
+    for (const state of [null, screen, granted]) for (const a of [null, agent, { available: false, registered: false }]) {
+      assert.equal(computerAccessStep(platform, online, state, a, ready), 'ready')
+      assert.equal(computerAccessStep(platform, online, state, a, missing), 'device', 'never "host", and never ready from host inputs')
+    }
+  }
+  assert.equal(computerAccessStep('darwin', false, null, null, { ready: false, reason: null }), 'device')
+})
+
+test('without a device state the steps are unchanged', () => {
+  const granted = { ...screen, capture: true, input: true }
+  for (const [platform, online, state, a] of [
+    ['darwin', false, screen, agent], ['darwin', true, null, agent], ['darwin', true, screen, agent],
+    ['darwin', true, granted, agent], ['darwin', true, screen, { ...agent, registered: false }], ['linux', true, screen, null],
+    ['win32', true, screen, null], ['win32', true, { ...screen, computerUse: false }, null],
+  ] as const) {
+    assert.equal(computerAccessStep(platform, online, state, a, null), computerAccessStep(platform, online, state, a))
+  }
+  assert.equal(computerAccessStep('darwin', false, null, agent, null), 'host')
+  assert.equal(computerAccessStep('darwin', true, granted, agent, null), 'ready')
+})

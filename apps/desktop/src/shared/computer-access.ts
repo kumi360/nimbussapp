@@ -5,8 +5,16 @@ export interface ScreenAgentState {
   registered: boolean
 }
 
+/** A device-role Mac's own computer access, as `device-node` reports it; null on every other Mac. */
+export interface DeviceAccess {
+  ready: boolean
+  /** Why it isn't ready, in the node's or the app's words; null when ready. */
+  reason: string | null
+}
+
 export type ComputerPermission = 'capture' | 'input' | 'portal'
-export type ComputerAccessStep = 'host' | 'unavailable' | 'enable' | 'helper' | ComputerPermission | 'ready'
+/** `device`: a device-role Mac (no local host) that `device-node` doesn't report ready. */
+export type ComputerAccessStep = 'host' | 'device' | 'unavailable' | 'enable' | 'helper' | ComputerPermission | 'ready'
 /** A page of the desktop's computer access setup. */
 export type AccessPage = 'helper' | 'capture' | 'input' | 'portal' | 'control' | 'star'
 
@@ -16,7 +24,9 @@ export function shouldSyncScreenAgent(enabled: boolean, choice: unknown, stamp: 
 }
 
 /** OS-specific requirements, based only on observed state; opening Settings never grants access. */
-export function computerAccessStep(platform: string, online: boolean, screen: ScreenState | null, agent: ScreenAgentState | null): ComputerAccessStep {
+export function computerAccessStep(platform: string, online: boolean, screen: ScreenState | null, agent: ScreenAgentState | null, device: DeviceAccess | null = null): ComputerAccessStep {
+  // A device-role Mac runs no host by design: its own state is the node's, never "waiting for the host".
+  if (device) return device.ready ? 'ready' : 'device'
   if (!online || !screen) return 'host'
   if (platform === 'win32') return screen.computerUse ? 'ready' : 'host'
   if (platform === 'darwin' && agent?.available === false) return 'unavailable'

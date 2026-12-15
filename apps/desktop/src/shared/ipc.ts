@@ -1,7 +1,7 @@
 import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
-import type { ScreenAgentState } from './computer-access'
+import type { DeviceAccess, ScreenAgentState } from './computer-access'
 import type { AlertKind, DesktopAlert } from './alerts'
 import type { IslandRect, IslandScreen, IslandSummary } from './island'
 import type { VoiceKey, VoiceShortcut } from './voice-shortcut'
@@ -366,6 +366,8 @@ export interface CodyncBridge {
     devicePrompt(): Promise<DevicePrompt | null>
     /** Answers the question `token` names; an answer to any other question is ignored. */
     answerDevicePrompt(token: string, yes: boolean): void
+    /** This Mac's computer access in the device role (from `device-node`), or null on any other Mac. */
+    deviceAccess(): Promise<DeviceAccess | null>
     resetAllData(): Promise<void>
     setLaunchAtLogin(on: boolean): Promise<boolean>
     appearance(): Promise<Appearance>

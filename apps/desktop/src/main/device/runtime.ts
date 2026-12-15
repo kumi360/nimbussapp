@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { powerMonitor, type MenuItemConstructorOptions } from 'electron'
 import { deviceDir } from '../environment'
 import { setNodeScreen, stopScreenAgent } from '../screen'
+import type { DeviceAccess } from '../../shared/computer-access'
 import type { DevicePrompt } from '../../shared/ipc'
 import type { SSHAttachment, SSHState } from '../../shared/ssh'
 import {
@@ -181,6 +182,17 @@ export class DeviceRuntime {
 
   private notice(title: string, message: string) {
     void this.ask({ kind: 'notice', title, message })
+  }
+
+  /** This Mac's computer access for the chat window, from the same state as the menu: ready only while a server may
+   *  use it and `device-node` reports the helper linked with its permissions granted. */
+  access(): DeviceAccess {
+    if (!this.loaded) return { ready: false, reason: 'Reading the servers connected to this Mac…' }
+    if (this.unreadable) return { ready: false, reason: "Couldn't read the servers connected to this Mac. Restart Nimbus." }
+    if (this.records.length === 0) return { ready: false, reason: 'No server uses this Mac yet. Allow one from the Nimbus menu.' }
+    if (this.screenProblem) return { ready: false, reason: this.screenProblem }
+    const ready = this.node.ready
+    return ready.ready ? { ready: true, reason: null } : { ready: false, reason: ready.reason ?? 'Not ready for servers yet.' }
   }
 
   // MARK: menu

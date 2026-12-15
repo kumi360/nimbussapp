@@ -4,7 +4,7 @@ import { Text } from '../../components/Text'
 import { accessPages, accessPageReady } from '../../lib/access-onboarding'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
-import { AccessNotice } from './ComputerAccessView'
+import { AccessNotice, DeviceAccessNotice } from './ComputerAccessView'
 import { AccessSteps } from './AccessSteps'
 import { useAccessPage } from './use-access-page'
 import { useComputerAccess } from './use-computer-access'
@@ -31,6 +31,8 @@ export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: b
     onBack()
   })
 
+  // Until the first check, a device-role Mac would read as one waiting for its host: show nothing yet.
+  if (!access.checked) return <section className="computer-access access-onboarding" aria-label={tr('Computer access setup')} aria-busy />
   return <section className="computer-access access-onboarding" aria-label={tr('Computer access setup')}>
     <div className="access-onboarding-content">
       <header className="access-onboarding-header">
@@ -38,6 +40,7 @@ export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: b
         <Text as="div" size="body" tone="secondary">{tr('Computer access')}</Text>
         <Text as="div" size="caption" tone="secondary">{access.computerName}</Text>
       </header>
+      {access.device ? <div className="access-onboarding-device"><DeviceAccessNotice access={access} /></div> : <>
       <div className="access-onboarding-picker" role="group" aria-label={tr('Computer access setup')}>
         <SegmentedChoice selection={selection} options={pages} onChange={setSelection} />
       </div>
@@ -53,14 +56,16 @@ export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: b
             ? <div className="access-onboarding-prerequisite"><Button kind="secondary" onClick={() => window.codync.platform === 'darwin' ? void access.enable() : setSelection('helper')}>{tr('Enable remote screen')}</Button></div> : null}
         </div>)}
       </div>
+      </>}
       <footer className="access-onboarding-footer">
-        <Text size="caption" tone="secondary" tabular>{index + 1} / {pages.length}</Text>
+        <Text size="caption" tone="secondary" tabular>{access.device ? '' : `${index + 1} / ${pages.length}`}</Text>
         <div className="access-onboarding-navigation">
-          {back ? <IconButton title="Back" icon="chevron.left" onClick={back} /> : null}
+          {back && !access.device ? <IconButton title="Back" icon="chevron.left" onClick={back} /> : null}
           <IconButton title="Check again" icon="arrow.clockwise" onClick={() => void access.refresh()} />
-          <Button kind="secondary" onClick={() => isLast ? finish() : setSelection(pages[index + 1]!.id)}>
+          {access.device ? <Button kind="secondary" onClick={finish}>{tr(ready ? 'Get started' : 'Set up later')}<Icon name="arrow.right" size={12} /></Button>
+            : <Button kind="secondary" onClick={() => isLast ? finish() : setSelection(pages[index + 1]!.id)}>
             {tr(isLast ? (accessPageReady(selection, access.step, access.screen) ? 'Get started' : 'Set up later') : accessPageReady(selection, access.step, access.screen) ? 'Continue' : 'Set up later')}<Icon name="arrow.right" size={12} />
-          </Button>
+          </Button>}
         </div>
       </footer>
       <p className="access-onboarding-note">{tr('Permissions stay on this computer. You can change them later in Settings → Computer access.')}</p>

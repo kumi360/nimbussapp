@@ -5,6 +5,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
+import type { DeviceAccess } from '../shared/computer-access'
 import { chatWindowMinHeight, chatWindowMinWidth } from '../shared/chat-layout'
 import { devPort, HostController } from './host-controller'
 import { registerFileSaves } from './file-saves'
@@ -82,6 +83,7 @@ const isMac = process.platform === 'darwin'
 let startInactive = deviceOnly
 /** Computer use for allowed servers (device role only). */
 let device: DeviceRuntime | null = null
+const DEVICE_STARTING: DeviceAccess = { ready: false, reason: 'Nimbus on this Mac is starting.' }
 
 function rendererURL(page: string) {
   return process.env.ELECTRON_RENDERER_URL
@@ -185,6 +187,8 @@ function registerIPC(tray: Tray) {
   ipcMain.on('device:answer', (e, token: unknown, yes: unknown) => {
     if (chat && e.sender === chat.webContents && typeof token === 'string' && typeof yes === 'boolean') device?.answer(token, yes)
   })
+  // A device-role Mac has no local host to ask: its computer access is what `device-node` reports.
+  ipcMain.handle('device:access', (): DeviceAccess | null => (deviceOnly ? (device?.access() ?? DEVICE_STARTING) : null))
   ipcMain.on('app:hostPort', (e) => (e.returnValue = identity.port))
   ipcMain.on('app:name', (e) => (e.returnValue = app.getName()))
   ipcMain.on('app:scheme', (e) => (e.returnValue = identity.scheme))

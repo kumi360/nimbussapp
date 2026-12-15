@@ -15,7 +15,7 @@ import { HStack, Spacer } from '../components/Stack'
 import { noVisits, step, visit } from '../lib/visits'
 import { NO_BAR_SLOTS, WindowBar, WindowBarSlots } from './WindowBar'
 import { Text } from '../components/Text'
-import { useModels } from '../lib/observable'
+import { useModel, useModels } from '../lib/observable'
 import { prefs, stepTextSize, usePref, DEFAULT_TEXT_SIZE } from '../lib/prefs'
 import { chatsDot, threadsDot } from '../lib/notification-dot'
 import { limitSectionName, sectionName } from '../lib/roster-sections'
@@ -93,6 +93,10 @@ export function ChatWindow() {
   const app = useApp()
   const welcome = useWelcomeGate()
   const [accessSetup, setAccessSetup] = usePref(prefs.computerAccessSetup)
+  const access = useModel(app.computerAccess)
+  // Setup is passed once the person chose (Get started or Set up later), or while a device-role Mac is ready for its
+  // servers: nothing is left to set up there, and the choice is still never written for them.
+  const accessDone = accessSetup !== null || access.device?.ready === true
   const [showAccess, setShowAccess] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [upToDate, setUpToDate] = useState(false)
@@ -166,7 +170,7 @@ export function ChatWindow() {
       <Summaries />
       <RefreshIndicator />
       {!welcome.shown ? (
-        accessSetup === null ? (
+        !accessDone ? (
           <AccessOnboarding onContinue={(ready) => finishAccess(ready, true)} onBack={welcome.back} />
         ) : showsChat ? (
           <ChatSplitView />
@@ -176,8 +180,8 @@ export function ChatWindow() {
       ) : (
         <AccountWelcomeView onContinue={welcome.finish} />
       )}
-      {!welcome.shown && accessSetup !== null && showsChat ? null : <div className="window-drag drag" />}
-      <MainPrompts ready={!welcome.shown && accessSetup !== null} />
+      {!welcome.shown && accessDone && showsChat ? null : <div className="window-drag drag" />}
+      <MainPrompts ready={!welcome.shown && accessDone} />
       <Sheet open={showAccess} onClose={() => setShowAccess(false)} width={660} height={Math.min(820, window.innerHeight - 80)}>
         <ModalHeader icon="hand.raised" title={tr(`Computer access`)} />
         <ComputerAccessView onContinue={(ready) => { finishAccess(ready, false); setShowAccess(false) }} />
