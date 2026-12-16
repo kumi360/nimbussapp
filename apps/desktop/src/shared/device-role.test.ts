@@ -13,6 +13,7 @@
 // - `host/src/service/role.rs` is not executed here. The marker table at the end is the contract (plan A1) the app is
 //   run against; one test pins the limits the host's source states, and the host's own tests must run the same table.
 import assert from 'node:assert/strict'
+import * as nodeCrypto from 'node:crypto'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
@@ -21,6 +22,7 @@ import path from 'node:path'
 import { after, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import * as devSandbox from './dev-sandbox.ts'
+import * as relayPairInput from '../main/relay-pair/input.ts'
 import * as sharedEnvironment from './environment.ts'
 import { deferred, loadMainModule, settle } from './test-support/main-module.ts'
 
@@ -35,6 +37,7 @@ interface EnvironmentModule {
   deviceDir: string
   roleMarker: string
   identity: ReturnType<typeof sharedEnvironment.environmentProfile>
+  buildConfig: Record<string, unknown>
 }
 
 const realUid = process.getuid?.() ?? -1
@@ -1582,6 +1585,14 @@ describe('the local host controller in the device role (real `environment.ts` an
   })
 })
 
+const OWNER_SIGN_KEY = nodeCrypto.randomBytes(32)
+/** A synthetic relay pin (`relay-pair/input.ts` `parsePin`): made up here, never dialled. */
+const OWNER_PIN = {
+  origin: 'https://relay.owner.fixture.test',
+  computerId: createHash('sha256').update(OWNER_SIGN_KEY).digest().subarray(0, 16).toString('base64url'),
+  signKey: OWNER_SIGN_KEY.toString('base64url'),
+}
+
 /** A stand-in for something the shell only wires up: each call and construction is recorded by name, never executed. */
 function recorded(name: string, run: Run): unknown {
   return new Proxy(function () {}, {
@@ -1669,6 +1680,13 @@ async function startShell(mac: Mac, launch: Launch = {}) {
       './updates': real('updates', { './account': account, './host-controller': host }),
       './login-item': real('login-item'),
       './quit-lifecycle': real('quit-lifecycle'),
+      // The real owner Google sign-in (NB-007), pinned to a synthetic relay with no sealed Tester1 profile on this Mac.
+      './google-owner': real('google-owner', {
+        'node:crypto': nodeCrypto,
+        './environment': { ...environment, buildConfig: { ...environment.buildConfig, relayPair: OWNER_PIN } },
+        './relay-pair/input': relayPairInput,
+        './channel/relay-servers': { relayServerFor: async (computerId: string) => { note(`relayServerFor(${computerId === OWNER_PIN.computerId ? 'pin' : 'other'})`); return null } },
+      }),
       './tray': { Tray: function (options: typeof wired.tray) { wired.tray = options; return recorded('tray', run) } },
       './device/enroll': { ManagementProfiles: function () { return {} } },
       './device/runtime': {
@@ -1707,7 +1725,11 @@ async function assertClient(mac: Mac, when: string) {
   const off = { state: { kind: 'device' }, local: null, dev: false }
   assert.deepEqual(await host(), off, `${when}: there is no local host`)
   for (const channel of ['host:install', 'host:restart', 'updates:check', 'updates:install']) call(channel)
-  assert.equal(await call('account:signIn', 'google'), 'error', 'sign-in is refused before any request')
+  // Clerk providers stay refused; Google runs the owner sign-in, which finds no sealed Tester1 profile for the pin and refuses.
+  for (const provider of ['apple', 'github']) assert.equal(await call('account:signIn', provider), 'error', `${provider} (Clerk) is refused before any request`)
+  const consulted = count('relayServerFor(pin)')
+  assert.equal(await call('account:signIn', 'google'), 'error', 'Google with no matching sealed profile is refused before any request')
+  assert.equal(count('relayServerFor(pin)'), consulted + 1, 'Google consulted the sealed profile for exactly the pin')
   for (const channel of ['cloud:request', 'cloud:requestAccess']) assert.equal((plain(await call(channel, 'GET', 'v1/computers')) as { ok: boolean }).ok, false, `${channel} is refused before any request`)
   await assert.rejects(async () => call('app:resetAllData'), /Reset isn.t available/)
   for (let turn = 0; turn < 4; turn++) await settle()

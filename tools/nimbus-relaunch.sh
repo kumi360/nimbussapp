@@ -3,25 +3,26 @@
 # pass only when it has a usable main window and a usable connection. A process, host health or tray alone fails.
 # Run it on the Mac itself, in the logged-in user's GUI session (a launchd job, never an SSH-started GUI).
 # It never runs on a schedule: a Mac the user quit stays quit until a rollout acts on it.
-# Usage: tools/nimbus-relaunch.sh --role server|device [--server-id <pinned computer id>] [--attempts 2] [--timeout 90]
-# The device role needs --server-id. Its live computer-use link is confirmed on the server (its log), never from processes here.
+# Usage: tools/nimbus-relaunch.sh --role server|device [--server-id <pinned computer id>] [--relay-server <computer id>] [--attempts 2] [--timeout 90]
+# The device role needs --server-id (an SSH-managed server) or --relay-server (a kept relay server, NB-007), or both. Its live computer-use link is confirmed on the server (its log), never from processes here.
 # Exit: 0 verified, 1 failed after the bounded attempts, 2 bad usage or app.
 set -uo pipefail
 
 APP=${NIMBUS_APP:-/Applications/Nimbus.app}
 PORT=${NIMBUS_PORT:-19422}
-role="" server_id="" attempts=2 timeout=90
+role="" server_id="" relay_id="" attempts=2 timeout=90
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --role) role=$2; shift 2 ;;
     --server-id) server_id=$2; shift 2 ;;
+    --relay-server) relay_id=$2; shift 2 ;;
     --attempts) attempts=$2; shift 2 ;;
     --timeout) timeout=$2; shift 2 ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
 done
 [[ "$role" == server || "$role" == device ]] || { echo "--role server|device is required" >&2; exit 2; }
-[[ "$role" == server || "$server_id" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "--server-id is required for the device role" >&2; exit 2; }
+[[ "$role" == server || "$server_id" =~ ^[A-Za-z0-9_-]+$ || "$relay_id" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "--server-id or --relay-server is required for the device role" >&2; exit 2; }
 [[ "$attempts" =~ ^[1-3]$ ]] || { echo "--attempts must be 1-3" >&2; exit 2; }
 [[ -d "$APP" ]] || { echo "missing $APP" >&2; exit 2; }
 codesign --verify --deep --strict "$APP" || { echo "$APP fails its signature check" >&2; exit 2; }
@@ -41,6 +42,8 @@ connection_ok() {
   if [[ "$role" == server ]]; then
     curl -sf -m 3 "http://127.0.0.1:$PORT/health" | grep -q "\"binaryPath\":\"$APP/" || { log "host on $PORT is not healthy from $APP"; return 1; }
   else
+    # A relay-only Mac keeps no SSH management tunnel: its relay server is confirmed by the live chat, never from processes here.
+    [[ -z "$server_id" && -n "$relay_id" ]] && return 0
     [[ -n "$(child "$pid" 'codync-host device-node')" ]] || { log "no device-node under the app"; return 1; }
     # A process is not a connection: the server must answer through the app's own management tunnel, as the pinned server.
     local tunnel

@@ -16,6 +16,7 @@ import { readClipboardFiles, readFiles } from './files'
 import { Tray } from './tray'
 import { applyDockVisibility, setShowInDock, showInDock } from './dock'
 import { AccountService } from './account'
+import { googleOwnerSignIn } from './google-owner'
 import { Updates, yieldsToInstall } from './updates'
 import { handleURL, registerAuthIPC, registerSchemes, urlFromArgv } from './auth'
 import { registerSpeech } from './speech'
@@ -74,6 +75,9 @@ const reportError = registerErrorReports(host)
 registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
 const account = new AccountService()
+account.ownerSignIn = (window) => googleOwnerSignIn(window, (computerId) => {
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('channel:relaySelected', computerId)
+})
 const updates = new Updates(host)
 let chat: BrowserWindow | null = null
 let pairing: BrowserWindow | null = null

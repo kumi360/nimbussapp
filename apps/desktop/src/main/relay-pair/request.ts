@@ -5,6 +5,7 @@ import { fstatSync, writeSync } from 'node:fs'
 
 export type Outcome =
   | 'verified'
+  | 'forgotten'
   | 'refused-start'
   | 'refused-profile'
   | 'refused-role'
@@ -38,6 +39,8 @@ export interface RunResult {
   forget: Forget
   /** The run's fresh temporary device PUBLIC key (b64url), for the operator to check it was removed; null before one. */
   deviceKey: string | null
+  /** `--keep` only: the key was saved as a relay server (`relay-servers.bin`) and not asked to be forgotten. */
+  kept?: boolean
 }
 
 const TAG = 'nimbus-relay-pair'
@@ -84,7 +87,7 @@ export function announceAwaitingApproval(publicKey: string): boolean {
 }
 
 export function exitCode(outcome: Outcome): number {
-  if (outcome === 'verified') return 0
+  if (outcome === 'verified' || outcome === 'forgotten') return 0
   return outcome.startsWith('refused-') || outcome === 'offer-invalid' ? 2 : 1
 }
 
@@ -94,7 +97,7 @@ let finished = false
 export function finish(result: RunResult) {
   if (finished) return
   finished = true
-  line(`outcome=${result.outcome} cleanup=unconfirmed forget=${result.forget} device-key=${result.deviceKey ?? 'none'}`)
+  line(`outcome=${result.outcome} cleanup=unconfirmed forget=${result.forget} device-key=${result.deviceKey ?? 'none'}${result.kept ? ' kept=yes' : ''}`)
   process.exit(exitCode(result.outcome))
 }
 

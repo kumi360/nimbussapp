@@ -93,3 +93,62 @@ export function useCloudAttachments(app: AppModel) {
     }
   }, [app])
 }
+
+/**
+ * The relay servers this Mac keeps (`--relay-pair --keep`, docs/plans/nimbus-nb007-persistent-tester1.md), attached once as
+ * stores over the same encrypted channel, beside the computers it already shows. They need no account. Like the account's
+ * computer, a channel stays open only while someone looks at the window. Call once, from ChatWindow.
+ */
+export function useRelayServerAttachments(app: AppModel) {
+  useEffect(() => {
+    const attached = new Map<string, BotStore>()
+    let attended = false
+    let live = true
+    const attach = () => window.codync.channel.relayServers().then((servers) => {
+      if (!live) return
+      for (const s of servers) {
+        if (attached.has(s.computerId)) continue
+        const computer: Computer = { id: s.computerId, name: s.name, signKey: s.signKey, boxKey: null, urls: [], color: null, device: null }
+        const store = new BotStore(computer, false, () => new ChannelTransport(s.computerId, s.signKey))
+        if (!attended) store.pause()
+        app.attach(computer, store)
+        attached.set(s.computerId, store)
+      }
+    })
+    void attach()
+    // The owner's Google sign-in verified a saved server: attach it if the window didn't have it yet, then open its lead
+    // bot (or its first) as the window's selection, as soon as its roster is there.
+    const stopWaiting = new Set<() => void>()
+    const open = (store: BotStore, computerId: string) => {
+      const bot = store.roster.find((b) => b.lead) ?? store.roster[0]
+      if (bot) app.select({ computerId, botId: bot.id })
+      return !!bot
+    }
+    const offSelected = window.codync.channel.onRelaySelected((computerId) => void attach().then(() => {
+      const store = attached.get(computerId)
+      if (!live || !store || open(store, computerId)) return
+      const stop = store.subscribe(() => {
+        if (!open(store, computerId)) return
+        stop()
+        stopWaiting.delete(stop)
+      })
+      stopWaiting.add(stop)
+    }))
+    const setAttended = (on: boolean) => {
+      attended = on
+      for (const store of attached.values()) {
+        if (on) store.resume()
+        else store.pause()
+      }
+    }
+    const offAttended = window.codync.app.onAttended(setAttended)
+    void window.codync.app.attended().then(setAttended)
+    return () => {
+      live = false
+      offSelected()
+      for (const stop of stopWaiting) stop()
+      offAttended()
+      for (const [id, store] of attached) if (app.store(id) === store) app.detach(id)
+    }
+  }, [app])
+}

@@ -99,8 +99,13 @@ class ClerkError extends Error {
   }
 }
 
+/** The only values the IPC answer may carry (`SignInFailure`). */
+const OWNER_FAILURES: ReadonlySet<string> = new Set(['cancelled', 'timeout', 'verification', 'error'])
+
 export class AccountService extends EventEmitter {
   private signInAttempt = 0
+  /** The owner's Google sign-in for a kept relay server (`google-owner.ts`); null result: not applicable, carry on as before. */
+  ownerSignIn: ((window: BrowserWindow | null) => Promise<{ failure: SignInFailure | null; error: string | null } | null>) | null = null
   private config = loadConfig()
   private base = this.config.clerkPublishableKey ? frontendAPI(this.config.clerkPublishableKey) : null
   private deviceToken: string | null = null
@@ -269,6 +274,16 @@ export class AccountService extends EventEmitter {
   /** Why it ended without an account (`sign_in_failed`); null once signed in. */
   async signIn(provider: SignInProvider, window: BrowserWindow | null = null): Promise<SignInFailure | null> {
     if (this.state.busy) return null
+    if (!this.base && provider === 'google' && this.ownerSignIn) {
+      // No `busy` across the browser wait (as the Clerk path): a new start replaces the pending transaction.
+      this.set({ error: null })
+      const owner = await this.ownerSignIn(window)
+      if (owner) {
+        const failure = OWNER_FAILURES.has(owner.failure as string) ? owner.failure : owner.failure === null ? null : 'error'
+        this.set({ error: typeof owner.error === 'string' ? owner.error : null })
+        return failure
+      }
+    }
     if (!this.base) {
       this.set({ error: "Sign-in setup isn't finished yet. You can continue using local pairing." })
       return 'error'

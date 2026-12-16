@@ -97,6 +97,8 @@ const bridge: CodyncBridge = {
       }
     },
     onPresence: (cb) => listen('channel:presence', cb),
+    relayServers: () => ipcRenderer.invoke('channel:relayServers'),
+    onRelaySelected: (cb) => listen('channel:relaySelected', cb),
   },
   account: {
     state: () => ipcRenderer.invoke('account:state'),

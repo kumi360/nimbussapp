@@ -89,6 +89,8 @@ const bridge: CodyncBridge = {
     },
   },
   channel: {
+    relayServers: async () => [],
+    onRelaySelected: () => () => {},
     call: async () => { throw { status: 503, message: UNREACHABLE } },
     stream: (_c, _k, _p, _d, onEnd) => {
       onEnd({ status: 503, message: UNREACHABLE })

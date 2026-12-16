@@ -1,9 +1,10 @@
 import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import type { AccountService } from '../account'
 import { isAttended, onAttention } from '../attention'
-import { identity } from '../cloud'
+import { identity, type Identity } from '../cloud'
 import { unb64url } from './crypto.ts'
 import { dialRelay } from './dial.ts'
+import { listRelayServers, relayIdentity, relayServerFor } from './relay-servers'
 import { RelayChannel, unreachable, type ChannelError } from './relay-channel.ts'
 
 // The renderer's way to account computers over the relay: the same calls and streams as the loopback proxy
@@ -19,20 +20,26 @@ function closeAll() {
   channels.clear()
 }
 
-async function channelFor(account: AccountService, computerId: string, signKey: string): Promise<RelayChannel> {
+/** Who dials where: a saved relay server over its own relay with its own key, else the signed-in account over its cloud. */
+async function route(account: AccountService, computerId: string, signKey: string): Promise<{ key: string; id: Identity; url: URL }> {
+  const server = await relayServerFor(computerId, signKey)
+  if (server) return { key: `relay/${computerId}`, id: relayIdentity(server), url: new URL(`v1/relay/device/${computerId}?v=1`, `${server.origin}/`) }
   const base = account.state.cloudURL
   const user = account.state.user
   if (!base || !user) throw { status: 0, message: 'Sign in again to reach your account.' } satisfies ChannelError
-  const key = `${user.userId}/${computerId}`
+  return { key: `${user.userId}/${computerId}`, id: await identity(user.userId), url: new URL(`v1/relay/device/${computerId}?v=1`, `${base}/`) }
+}
+
+async function channelFor(account: AccountService, computerId: string, signKey: string): Promise<RelayChannel> {
+  const { key, id, url } = await route(account, computerId, signKey)
   const existing = channels.get(key)
   if (existing?.signKey === signKey) return existing
   existing?.close()
-  const id = await identity(user.userId)
   const channel = new RelayChannel({
     computerId,
     signKey,
     device: { key: id.key, pub: unb64url(id.publicKey) },
-    dial: () => dialRelay(new URL(`v1/relay/device/${computerId}?v=1`, `${base}/`), id, computerId),
+    dial: () => dialRelay(url, id, computerId),
     onRefused: () => channels.get(key) === channel && channels.delete(key),
     onPresence: (presence) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('channel:presence', { computerId, presence })
@@ -70,6 +77,7 @@ function openStream(account: AccountService, sender: WebContents, id: string, co
 }
 
 export function registerChannels(account: AccountService) {
+  ipcMain.handle('channel:relayServers', () => listRelayServers())
   ipcMain.handle('channel:call', async (_e, computerId: string, signKey: string, method: string, body: unknown, timeoutMs: number) => {
     try {
       const channel = await channelFor(account, computerId, signKey)

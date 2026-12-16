@@ -43,6 +43,8 @@ export interface PairOnceSetup {
    * (`announceAwaitingApproval`). False: it couldn't, and the run withdraws instead of waiting for approval.
    */
   announce: (publicKey: string) => boolean
+  /** `--keep`: the key stays on the server (no `forgetDevice`); the caller saves it. */
+  keep?: boolean
   limits?: Partial<Limits>
 }
 
@@ -252,6 +254,7 @@ export class PairOnce {
         outcome = 'hello-failed'
       }
     }
+    if (this.s.keep) return outcome ?? 'verified'
     // A run that ended, or a channel the server already turned away, can't ask for anything.
     if (this.over || channel.state === 'refused') return outcome ?? 'failed'
     // Paired, whatever else failed: ask the server to remove this key (the caller's own, whatever a body names).

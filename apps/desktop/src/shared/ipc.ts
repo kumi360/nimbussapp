@@ -249,6 +249,10 @@ export interface CodyncBridge {
     stream(computerId: string, signKey: string, path: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
     /** Each presence the relay tells an open channel, as it comes. */
     onPresence(cb: (p: { computerId: string; presence: RelayPresence }) => void): () => void
+    /** The relay servers this Mac keeps (paired with `--relay-pair --keep`), never their keys. */
+    relayServers(): Promise<{ computerId: string; signKey: string; name: string }[]>
+    /** The owner's Google sign-in verified and selected this saved relay server (`google-owner.ts`). */
+    onRelaySelected(cb: (computerId: string) => void): () => void
   }
   account: {
     state(): Promise<AccountState>

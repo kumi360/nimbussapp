@@ -69,7 +69,7 @@ import { NameDialog, type Naming } from './NameDialog'
 import { useTraySummary } from './tray-summary'
 import { useIslandSummary } from './island-summary'
 import { useSSH, useSSHAttachments } from './settings/ssh-model'
-import { useCloudAttachments } from '../store/cloud-attachments'
+import { useCloudAttachments, useRelayServerAttachments } from '../store/cloud-attachments'
 import './chat-window.css'
 import './sidebar-header.css'
 import { useTr } from '../lib/use-language'
@@ -102,6 +102,7 @@ export function ChatWindow() {
   const [upToDate, setUpToDate] = useState(false)
   useSSHAttachments(app)
   useCloudAttachments(app)
+  useRelayServerAttachments(app)
   const ssh = useSSH()
   const showsChat = shouldShowChat(app.host.state.kind, app.computers.length, ssh.state)
   const finishAccess = (ready: boolean, onboarding: boolean) => {

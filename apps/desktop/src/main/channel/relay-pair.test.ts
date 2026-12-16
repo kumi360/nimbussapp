@@ -388,7 +388,40 @@ interface Launch {
   offer?: (host: SyntheticHost, code: string) => string
   /** The launcher's stdout: captured (a pipe), a terminal, closed, or a pipe that takes none of a write. */
   stdout?: 'pipe' | 'tty' | 'closed' | 'short'
+  /** NB-007 QA: the process argv; the single-instance lock's answer; the saved relay servers. */
+  argv?: string[]
+  lock?: boolean
+  saved?: Saved
 }
+
+interface SavedRecord { computerId: string; signKey: string; name: string; origin: string; seed: string }
+interface Saved { records: SavedRecord[]; calls: string[]; failAdd?: boolean; failRemove?: boolean; probe?: () => string[]; atAdd: string[][] }
+const newSaved = (records: SavedRecord[] = []): Saved => ({ records: records.map((r) => ({ ...r })), calls: [], atAdd: [] })
+function savedModule(s: Saved) {
+  return {
+    RELAY_SERVER_NAME: 'Tester1',
+    addRelayServer: async (r: SavedRecord) => {
+      s.calls.push('add')
+      s.atAdd.push(s.probe?.() ?? [])
+      if (s.failAdd) throw new Error('synthetic write failure')
+      s.records = [...s.records.filter((x) => x.computerId !== r.computerId), { ...r }]
+    },
+    removeRelayServer: async (id: string) => {
+      s.calls.push(`remove ${id}`)
+      if (s.failRemove) throw new Error('synthetic write failure')
+      s.records = s.records.filter((x) => x.computerId !== id)
+    },
+  }
+}
+const devServers = loadMainModule<{ newSeed: () => string; publicKey: (r: { seed: string }) => string; deviceKey: (r: { seed: string }) => unknown }>('device/servers', {
+  'node:crypto': nodeCrypto,
+  'node:fs/promises': {},
+  'node:path': path,
+  electron: { safeStorage: {} },
+  '../environment': { deviceDir: '/synthetic/device' },
+  '../sealed-file': {},
+  '../channel/crypto': channelCrypto,
+}, { Buffer })
 
 const OUTCOME_FIELDS = ['outcome', 'cleanup', 'forget', 'device-key']
 /** The one untagged line: the run's temporary PUBLIC key, once the digits matched and approval is pending. */
@@ -414,16 +447,22 @@ function launch(t: TestContext, how: Launch = {}) {
   const handlers = new Map<string, () => void>()
   const logs: string[] = []
   const violations: string[] = []
+  const locks: string[] = []
+  const saved = how.saved ?? newSaved()
   const record = (...args: unknown[]) => void logs.push(args.map(String).join(' '))
   const proc = {
     platform: 'darwin',
-    argv: ['Nimbus', '--device-only', `--user-data-dir=${QA_PROFILE}`, '--relay-pair'],
+    argv: how.argv ?? ['Nimbus', '--device-only', `--user-data-dir=${QA_PROFILE}`, '--relay-pair'],
     removeAllListeners: (name: string) => void handlers.delete(name),
     on: (name: string, handler: () => void) => void handlers.set(name, handler),
     exit: (exitCode: number) => void exits.push(exitCode),
   }
   const app = strict('electron.app', {
     isPackaged: how.packaged ?? true,
+    requestSingleInstanceLock: () => {
+      locks.push('lock')
+      return how.lock ?? true
+    },
     getPath: (name: string) => {
       if (name === 'appData') return APP_DATA
       violations.push(`getPath ${name}`)
@@ -480,6 +519,8 @@ function launch(t: TestContext, how: Launch = {}) {
     './input': pipe,
     './request': request,
     './run': pairRun,
+    '../channel/relay-servers': savedModule(saved),
+    '../device/servers': devServers,
   }, {
     process: proc,
     console: { log: record, info: record, warn: record, error: record, debug: record },
@@ -502,6 +543,14 @@ function launch(t: TestContext, how: Launch = {}) {
     await idle()
   }
   return {
+    saved,
+    locks,
+    /** The one outcome line's fields (kept=yes allowed), never printed. */
+    outcome: () => {
+      const found = lines().filter((l) => l.startsWith('outcome='))
+      assert.equal(found.length, 1, 'one outcome line')
+      return Object.fromEntries(found[0]!.split(' ').map((field) => field.split('=') as [string, string]))
+    },
     host,
     code,
     digits,
@@ -830,4 +879,171 @@ test('a pairing needs both the answer and then 4100: no answer, 4100 alone, or a
   await run.flush()
   run.ended('pair-unclosed unconfirmed requested-ok', 1, 'unclosed')
   assert.deepEqual([run.methods(), run.host.devices.size], [['pair', 'forgetDevice'], 0])
+})
+
+// MARK: NB-007 keep and forget (docs/plans/nimbus-nb007-persistent-tester1.md), on the regular profile
+
+const KEEP = ['Nimbus', '--relay-pair', '--keep']
+const forgetArgv = (...rest: string[]) => ['Nimbus', '--relay-pair', '--forget', ...rest]
+const regular = (how: Launch = {}): Launch => ({ profile: null, argv: KEEP, ...how })
+const SAVED_A: SavedRecord = { computerId: 'savedAAAAAAAAAAAAAAAAA', signKey: 'k'.repeat(43), name: 'Tester1', origin: 'https://a.fixture.test', seed: 's'.repeat(43) }
+const SAVED_B: SavedRecord = { computerId: 'savedBBBBBBBBBBBBBBBBB', signKey: 'j'.repeat(43), name: 'Tester1', origin: 'https://b.fixture.test', seed: 't'.repeat(43) }
+
+test('QA mode is unchanged: it never takes the lock, never touches the saved servers and prints no kept field', async (t) => {
+  const run = launch(t)
+  await approve(run)
+  run.ended('verified unconfirmed requested-ok', 0)
+  assert.deepEqual([run.saved.calls, run.saved.records, run.locks], [[], [], []])
+})
+
+test('keep: the record is saved only after the fresh signed hello, with the pin and this key; no forget is asked', async (t) => {
+  const run = launch(t, regular())
+  run.saved.probe = () => run.methods()
+  await run.start()
+  const [question] = run.host.questions
+  assert.ok(question, 'the host asks its operator')
+  assert.deepEqual([question.name, question.platform], ['Nimbus QA Mac', 'macos'])
+  run.digits.resolve(Buffer.from(`${question.digits}\n`, 'latin1'))
+  await run.flush()
+  assert.deepEqual(run.saved.calls, [], 'nothing saved while approval is pending')
+  run.host.decide(question, true)
+  await run.flush()
+  const dk = run.host.dials[0]!.kid
+  const out = run.outcome()
+  assert.deepEqual([out.outcome, out.cleanup, out.forget, out.kept, run.exits], ['verified', 'unconfirmed', 'not-requested', 'yes', [0]])
+  sameSecret(out['device-key'], dk, 'the reported key')
+  assert.deepEqual(run.methods(), ['pair', 'hello'], 'no forgetDevice')
+  assert.deepEqual(run.saved.atAdd, [['pair', 'hello']], 'saved once, after the hello')
+  assert.ok(run.host.devices.has(dk), 'the key stays on the host')
+  assert.equal(run.saved.records.length, 1)
+  const [rec] = run.saved.records
+  assert.deepEqual([rec!.computerId === run.host.computerId, rec!.signKey === run.host.signKey, rec!.origin, rec!.name], [true, true, ORIGIN, 'Tester1'])
+  sameSecret(devServers.publicKey(rec!), dk, "the saved seed's public key")
+  assert.deepEqual(run.locks, ['lock'])
+  noSecretIn(run.said(), [run.code, question.digits, rec!.seed], 'stdout or a log')
+  assert.deepEqual([outbound, run.violations], [[], []])
+})
+
+test('keep: a pre-existing record for another computer survives; one for the same computer is replaced', async (t) => {
+  const run = launch(t, regular({ saved: newSaved([SAVED_A]) }))
+  await approve(run)
+  assert.equal(run.outcome().kept, 'yes')
+  assert.deepEqual(run.saved.records.map((r) => r.computerId === run.host.computerId), [false, true])
+  assert.deepEqual(run.saved.records[0], SAVED_A)
+})
+
+test('keep: every failure before a verified hello saves nothing (and reports what stays on the host)', async (t) => {
+  type Case = [string, (run: Run) => Promise<void>, Launch?]
+  const digitsThen = async (run: Run, mutate: (q: Question) => Promise<void>) => {
+    await run.start()
+    const [q] = run.host.questions
+    assert.ok(q)
+    await mutate(q)
+  }
+  const cases: Case[] = [
+    ['mismatch', (run) => digitsThen(run, async (q) => {
+      run.digits.resolve(Buffer.from(String((Number(q.digits) + 1) % 1_000_000).padStart(6, '0'), 'latin1'))
+      await run.flush()
+    })],
+    ['decline', (run) => digitsThen(run, async (q) => {
+      run.digits.resolve(Buffer.from(q.digits, 'latin1'))
+      await run.flush()
+      run.host.decide(q, false)
+      await run.flush()
+    })],
+    ['approved-before-check', (run) => digitsThen(run, async (q) => {
+      run.host.decide(q, true)
+      await run.flush()
+    })],
+    ['impostor', async (run) => {
+      run.host.welcomeKey = ed25519().key
+      await run.start()
+    }],
+    ['pair-other-computer', async (run) => {
+      run.host.pairOk = { ...run.host.pairOk, computerId: computerIdOf(ed25519().pub) }
+      await approve(run)
+    }],
+    ['hello-other-key', async (run) => {
+      run.host.helloOk = { ...run.host.helloOk, signKey: b64url(ed25519().pub) }
+      await approve(run)
+    }],
+    ['no-stdout', (run) => digitsThen(run, async (q) => {
+      run.digits.resolve(Buffer.from(q.digits, 'latin1'))
+      await run.flush()
+    }), { stdout: 'tty' }],
+  ]
+  const left: string[] = []
+  for (const [what, drive, how] of cases) {
+    const run = launch(t, regular({ saved: newSaved([SAVED_A]), ...how }))
+    await drive(run)
+    assert.deepEqual(run.saved.calls, [], `${what}: nothing saved`)
+    assert.deepEqual(run.saved.records, [SAVED_A], `${what}: the saved servers untouched`)
+    assert.notDeepEqual(run.exits, [0], `${what}: not a success`)
+    assert.ok(run.stdout.every((l) => !l.includes('kept=yes')), `${what}: no kept field`)
+    if (run.host.devices.size > 0) sameSecret(run.outcome()['device-key'], run.host.dials[0]!.kid, `${what}: the key left on the host is the one reported`)
+    left.push(`${what}:methods=${run.methods().join('+') || 'none'}:hostRows=${run.host.devices.size}`)
+  }
+  t.diagnostic(`keys left on the host after failure (operator revoke needed when hostRows>0): ${left.join(' ')}`)
+})
+
+test('keep: a save that fails after verification ends failed, without kept, and the key stays for the operator to revoke', async (t) => {
+  const saved = newSaved([SAVED_A])
+  saved.failAdd = true
+  const run = launch(t, regular({ saved }))
+  await approve(run)
+  const out = run.outcome()
+  assert.deepEqual([out.outcome, out.forget, out.kept, run.exits], ['failed', 'not-requested', undefined, [1]])
+  assert.deepEqual([run.saved.records, run.methods()], [[SAVED_A], ['pair', 'hello']])
+  t.diagnostic(`host rows after a failed save: ${run.host.devices.size}`)
+})
+
+test('keep and forget refuse before reading or dialing: QA profile, lock held, unpackaged, wrong role, pin or offer', async (t) => {
+  const otherKey = b64url(ed25519().pub)
+  const qaKeep = ['Nimbus', '--device-only', `--user-data-dir=${QA_PROFILE}`, '--relay-pair', '--keep']
+  const cases: [string, Launch, string, number[]][] = [
+    ['keep on the QA profile', { argv: qaKeep }, 'refused-profile', []],
+    ['forget on the QA profile', { argv: [...qaKeep.slice(0, 4), '--forget', SAVED_A.computerId] }, 'refused-profile', []],
+    ['keep while the regular app runs', regular({ lock: false }), 'refused-profile', []],
+    ['forget while the regular app runs', regular({ lock: false, argv: forgetArgv(SAVED_A.computerId) }), 'refused-profile', []],
+    ['keep unpackaged', regular({ packaged: false }), 'refused-profile', []],
+    ['keep unprovisioned', regular({ role: 'unprovisioned' }), 'refused-role', []],
+    ['keep invalid role', regular({ role: 'invalid' }), 'refused-role', []],
+    ['keep no pin', regular({ pin: () => undefined }), 'refused-config', []],
+    ["keep pin id isn't its key's", regular({ pin: (p) => ({ ...p, signKey: otherKey }) }), 'refused-config', []],
+    ['keep plain-http pin', regular({ pin: (p) => ({ ...p, origin: 'http://relay.pair.fixture.test' }) }), 'refused-config', []],
+    ['keep digits not on a pipe', regular({ pipes: [input.OFFER_FD] }), 'refused-input', []],
+    ['keep offer for another key', regular({ offer: (h, c) => offerFor(h, c, { sk: otherKey }) }), 'offer-invalid', [input.OFFER_FD]],
+    ['keep offer for another relay', regular({ offer: (h, c) => offerFor(h, c, { cloud: 'https://other.fixture.test' }) }), 'offer-invalid', [input.OFFER_FD]],
+  ]
+  for (const [what, how, outcome, reads] of cases) {
+    const run = launch(t, { ...how, saved: newSaved([SAVED_A]) })
+    await run.start()
+    run.ended(`${outcome} unconfirmed not-requested`, 2, what)
+    assert.deepEqual([run.reads, run.host.dials.length, run.saved.calls, run.saved.records, run.violations], [reads, 0, [], [SAVED_A], []], what)
+  }
+})
+
+test('forget removes only the named server on this Mac: no pipes, no dial, no key; bad ids are refused', async (t) => {
+  const run = launch(t, regular({ argv: forgetArgv(SAVED_A.computerId), saved: newSaved([SAVED_A, SAVED_B]) }))
+  await run.start()
+  run.ended('forgotten unconfirmed not-requested', 0, 'forget')
+  assert.deepEqual([run.reads, run.host.dials.length, run.saved.records, run.locks], [[], 0, [SAVED_B], ['lock']])
+
+  const again = launch(t, regular({ argv: forgetArgv('neverSavedXXXXXXXXXXXX'), saved: newSaved([SAVED_B]) }))
+  await again.start()
+  again.ended('forgotten unconfirmed not-requested', 0, 'forget an unknown id')
+  assert.deepEqual(again.saved.records, [SAVED_B])
+
+  for (const [what, argv] of [['empty', forgetArgv('')], ['path', forgetArgv('../x')], ['space', forgetArgv('a b')], ['too long', forgetArgv('a'.repeat(65))], ['missing', forgetArgv()]] as const) {
+    const bad = launch(t, regular({ argv: [...argv], saved: newSaved([SAVED_A]) }))
+    await bad.start()
+    bad.ended('refused-input unconfirmed not-requested', 2, what)
+    assert.deepEqual([bad.saved.calls, bad.saved.records, bad.host.dials.length, bad.reads], [[], [SAVED_A], 0, []], what)
+  }
+
+  const saved = newSaved([SAVED_A])
+  saved.failRemove = true
+  const broken = launch(t, regular({ argv: forgetArgv(SAVED_A.computerId), saved }))
+  await broken.start()
+  broken.ended('failed unconfirmed not-requested', 1, 'forget write fails')
 })
