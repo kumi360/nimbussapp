@@ -27,13 +27,13 @@ test('the / list shows the agent\'s own commands, and one goes to the agent as t
     await field.fill('/')
     await expect(rows.filter({ hasText: 'review' })).toContainText('Review the changes')
     await expect(rows.filter({ hasText: 'compact' })).toContainText('Summarize the conversation')
-    // Headings set Codync's own commands apart from the agent's.
+    // Headings set Nimbus's own commands apart from the agent's.
     const headings = page.locator('.composer-menu .menu-section')
-    await expect(headings).toHaveText(['Codync', /\S/])
-    await expect(headings.last()).not.toHaveText('Codync')
+    await expect(headings).toHaveText(['Nimbus', /\S/])
+    await expect(headings.last()).not.toHaveText('Nimbus')
     await field.fill('/compact')
     await expect(headings).toHaveCount(1, { timeout: 1000 })
-    await expect(headings).not.toHaveText('Codync')
+    await expect(headings).not.toHaveText('Nimbus')
     await field.fill('/rev')
     await expect(rows).toHaveCount(1)
     // Every row and capsule carries its source's mark: the agent's own command shows its logo, `terminal` for an agent without one.

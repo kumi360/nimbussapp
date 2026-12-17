@@ -9,6 +9,21 @@
 3. **Disposition**: `Reuse as-is` | `Flip default/config` | `Extend existing module` | `New code (reason)`
 4. **Scope & proof**:
 
+## Ponytail Cody-Reuse Gate
+
+<!--
+Required, and checked by CI. Fill in each label once, on its own line, with real file paths and real values.
+Then have an independent reviewer actually run the /ponytail-review skill on this diff. Below the labels, put its slash
+command alone on a line, followed by its actual Verdict: Ship. line. Resolve every finding first.
+Never write a verdict for a review that did not run. Text in comments or code fences does not count.
+-->
+
+Ponytail Mode:
+Cody files inspected:
+YAGNI cuts:
+Diff/dep budget:
+Shortcuts:
+
 ## Validation
 
 <!--

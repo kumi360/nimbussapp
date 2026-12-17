@@ -8,5 +8,5 @@ Read and follow `AGENTS.md` (single source of truth) and `docs/nimbus/START-HERE
 Non-negotiables:
 - Remote/server agents ONLY — zero local bots or agent runtimes on client Macs (`node` mode only).
 - Single-app macOS permissions (`Nimbus`, `app.nimbus.mac`) and headless brass-cursor `agent-desktop` only (never `NimbusScreen` or `cua-driver`).
-- Zero PostHog, Clerk/Codync Cloud, `codync.dev` endpoints, or Android/Windows/Linux desktop parity work.
-- Record the 4-line Reuse Receipt before coding and run the `after-change` loop (`.agents/skills/after-change/SKILL.md`, `--base origin/main`) before committing.
+- Zero upstream leakage (no PostHog, upstream Clerk/Codync Cloud sign-in, `codync.dev` endpoints/bindings/deploys, or Windows/Linux desktop parity). Marginal-on-Cody self-operated Workers (`cloud/`, `relay/`, separate from `private-relay/`) and macOS/iOS/iPadOS/Android clients are in scope.
+- Enforce `Ponytail Mode: ultra` with zero bypasses for all phases (`Planning` → `Coding` → `Testing` → `/ponytail-review` → `Verdict: Ship.`), 5-line gate + 4-line Reuse Receipt, `shortcut: <ceiling>, <upgrade>`, independent test role (builders never write/run own tests), max two rounds (both Astra for UI/UX), and `after-change` (`--base origin/main`).

@@ -39,7 +39,7 @@ impl Environment {
     }
 
     /// Nimbus Desktop's `userData` folder name under `~/Library/Application Support`, which holds `device/role`.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(target_os = "macos")]
     pub const fn user_data_folder(self) -> &'static str {
         match self {
             Self::Main => "Nimbus Desktop",

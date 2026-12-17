@@ -9,12 +9,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 // Any of these would turn cloud-stack.ts into a provider stack (a machine lock, tunnels, test machines made and swept);
 // the Clerk secret key stays in dev.mjs.
-const NOT_FOR_THE_CLOUD = ['BOAT_API_KEY', 'BOAT_API_KEY_FILE', 'INSTABOX_API_KEY', 'INSTABOX_API_KEY_FILE', 'CODYNC_HOST_LINUX_BIN', 'CODYNC_CLERK_SECRET_KEY']
+const NOT_FOR_THE_CLOUD = ['BOAT_API_KEY', 'BOAT_API_KEY_FILE', 'INSTABOX_API_KEY', 'INSTABOX_API_KEY_FILE', 'E2B_API_KEY', 'E2B_API_KEY_FILE', 'CODYNC_HOST_LINUX_BIN', 'CODYNC_CLERK_SECRET_KEY']
 
-/** Whether this checkout changes cloud/ against origin/dev, committed or not. */
+/** Whether this checkout changes cloud/ against origin/main, committed or not. */
 export function changesCloud(root) {
   const git = (...args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' }).stdout?.trim() ?? ''
-  const base = git('merge-base', 'origin/dev', 'HEAD')
+  const base = git('merge-base', 'origin/main', 'HEAD')
   return Boolean(base && (git('diff', '--name-only', base, '--', 'cloud') || git('status', '--porcelain', '--', 'cloud')))
 }
 
@@ -28,8 +28,10 @@ const loopbackFree = (port) => new Promise((done) => {
  * hosts check its device certificates with, its log and how to stop it. */
 async function startLocalCloud({ root, dir, port }) {
   const cloud = join(root, 'cloud')
+  const env = { ...process.env }
+  for (const name of NOT_FOR_THE_CLOUD) delete env[name]
   if (!existsSync(join(cloud, 'node_modules'))) {
-    if (spawnSync('npm', ['ci'], { cwd: cloud, stdio: 'inherit' }).status !== 0) throw new Error('npm ci in cloud/ failed')
+    if (spawnSync('npm', ['ci'], { cwd: cloud, env, stdio: 'inherit' }).status !== 0) throw new Error('npm ci in cloud/ failed')
   }
   mkdirSync(dir, { recursive: true })
   const info = join(dir, 'local-cloud.json')
@@ -37,8 +39,7 @@ async function startLocalCloud({ root, dir, port }) {
   rmSync(info, { force: true })
   const out = openSync(log, 'a')
   // E2E_VERBOSE: wrangler's output, the Worker's errors included, goes to the log too.
-  const env = { ...process.env, E2E_VERBOSE: '1', CODYNC_STACK_PORT: String(port), CODYNC_STACK_DIR: dir, CODYNC_STACK_INFO: info }
-  for (const name of NOT_FOR_THE_CLOUD) delete env[name]
+  Object.assign(env, { E2E_VERBOSE: '1', CODYNC_STACK_PORT: String(port), CODYNC_STACK_DIR: dir, CODYNC_STACK_INFO: info })
   // `npm run cloud:stack`, started without npm so a signal reaches it directly and it cleans up.
   const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'test/e2e/cloud-stack.ts'], { cwd: cloud, env, stdio: ['ignore', out, out] })
   const stop = () => child.kill('SIGINT')

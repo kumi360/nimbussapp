@@ -15,7 +15,7 @@ test("the update cards name their action in the app's language and follow a swit
       ;(window as unknown as { unmountCards: () => void }).unmountCards = mount()
     }, fixture)
     const cards = page.locator('.e2e-update-card')
-    await expect(cards.getByText('在 Mini 上更新 Codync', { exact: true })).toBeVisible()
+    await expect(cards.getByText('在 Mini 上更新 Nimbus', { exact: true })).toBeVisible()
     await expect(cards.getByRole('button', { name: '立即更新' })).toBeVisible()
     await expect(cards.getByText('更新此应用', { exact: true })).toBeVisible()
     // Switching language in Settings redraws the button and the floor title without a reload.
@@ -44,7 +44,7 @@ test("the how-to and stalled-update sentences read in the app's language", async
     }, fixture)
     const cards = page.locator('.e2e-update-card')
     await expect(cards.getByText('请在那台电脑上运行 codync-host update。')).toBeVisible()
-    await expect(cards.getByText('Mini 没有完成更新。请再试一次，或在那台电脑上更新 Codync。')).toBeVisible()
+    await expect(cards.getByText('Mini 没有完成更新。请再试一次，或在那台电脑上更新 Nimbus。')).toBeVisible()
     await expect(cards).not.toContainText('Run codync-host update there.')
     await expect(cards).not.toContainText("didn't finish updating")
   } finally {

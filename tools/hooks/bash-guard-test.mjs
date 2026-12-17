@@ -99,6 +99,22 @@ let r = call('pkill -f "serve --port 19398"')
 check(r.status === 2 && r.stderr.includes('stop-port.mjs'), `hook blocks with the fix: ${r.status} ${r.stderr}`)
 r = call('git commit --no-verify -m x')
 check(r.status === 2 && r.stderr.includes('pre-commit'), `hook blocks --no-verify: ${r.status} ${r.stderr}`)
+for (const command of [
+  'PONYTAIL_DEFAULT_MODE=off node tools/repo-lint.mjs',
+  'export PONYTAIL_DEFAULT_MODE="lite"',
+  'bash -c "PONYTAIL_DEFAULT_MODE=off"',
+  'env -u PONYTAIL_DEFAULT_MODE npm test',
+  'cd ~/.config/ponytail && rm config.json',
+  'rm -f .ponytail-active',
+  'echo "{}" > "$HOME/.config/ponytail/config.json"',
+  'npx wrangler deploy --route "api.codync.dev/*"',
+  'export ROUTE=api.codync.dev; npx wrangler deploy --route "$ROUTE/*"',
+  'python3 tools/release-deploy.py',
+]) check(call(command).status === 2, `hook refuses: ${command}`)
+for (const command of [
+  'PONYTAIL_DEFAULT_MODE=ultra npm test', 'cat ~/.config/ponytail/config.json',
+  'echo "PONYTAIL_DEFAULT_MODE=off"', 'git commit -m "fix: retire tools/release-deploy.py"',
+]) check(call(command).status === 0, `hook allows: ${command}`)
 r = call('ls')
 check(r.status === 0, `hook passes other commands: ${r.status}`)
 

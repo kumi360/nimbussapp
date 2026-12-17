@@ -14,9 +14,25 @@ ticked = template.replace("- [ ]", "- [x]")
 
 assert mod.checklist_problems(template), "the untouched template must fail"
 assert any("Unticked" in p for p in mod.checklist_problems(template))
+assert mod.checklist_problems(ticked), "checking all boxes without the gate must fail"
+heading = "## Ponytail Cody-Reuse Gate"
+fields = ["Ponytail Mode: ultra", "Cody files inspected: tools/pr-validation.py",
+          "YAGNI cuts: no new validator", "Diff/dep budget: 20 lines, no dependencies", "Shortcuts: none"]
+gate = "\n".join([heading, *fields, "/ponytail-review", "Verdict: Ship.", ""])
+for field in fields:
+    assert field.split(":")[0] + ":" in template, field
+ticked = ticked[:ticked.index(heading)] + gate + "\n" + ticked[ticked.index("## Validation"):]
 assert mod.checklist_problems(ticked) == [], mod.checklist_problems(ticked)
+for field in fields:
+    assert mod.checklist_problems(ticked.replace(field, field.split(":")[0] + ": ")), field
+assert mod.checklist_problems(ticked.replace("Mode: ultra", "Mode: lite"))
+assert mod.checklist_problems(ticked.replace("/ponytail-review", ""))
+for bad in ("", "<!-- Verdict: Ship. -->", "Verdict: Ship. pending review", "Verdict: Revise.",
+            "```\nVerdict: Ship.\n```", "Must fix: failing checks\nVerdict: Ship."):
+    assert mod.checklist_problems(ticked.replace("Verdict: Ship.", bad)), bad
 assert mod.checklist_problems(ticked.replace("\n", "\r\n")) == [], "CRLF bodies from the web editor must pass"
-assert mod.checklist_problems("") == ["The `## Validation` section of the PR template is missing."]
+assert mod.checklist_problems("") == ["The `## Validation` section of the PR template is missing.",
+                                      "The PR needs exactly one `## Ponytail Cody-Reuse Gate` section."]
 one_unticked = ticked.replace("- [x] Targets", "- [ ] Targets", 1)
 assert len(mod.checklist_problems(one_unticked)) == 1
 assert mod.checklist_problems("## Validation\n"), "an empty checklist must fail"

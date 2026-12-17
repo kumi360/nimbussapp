@@ -718,7 +718,7 @@ mod mac {
         for pid in [PID, i32::MAX] {
             let (names, refs) = projected(&bound(menubar_031(SNAP), pid));
             assert_eq!(names, ["New", "Quit TextEdit"], "pid {pid}");
-            assert_eq!(refs[&r(SNAP, 90)], quits(pid));
+            assert_eq!(refs[&r(SNAP, 90)], Some(quits(pid)));
         }
     }
 
@@ -933,7 +933,7 @@ mod mac {
     }
 
     impl Says {
-        /// A helper on link `id`: its own driver session, and TextEdit running once as [`PID`].
+        /// A helper on link `id`: its own driver session, and `TextEdit` running once as [`PID`].
         fn new(id: u64) -> Self {
             Self {
                 reads: Arc::default(),

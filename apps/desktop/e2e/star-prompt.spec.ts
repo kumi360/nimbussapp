@@ -1,39 +1,33 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, setPref, steerBot, typeMessage } from './sandbox.ts'
+import { api, attach, setPref, steerBot, typeMessage, withPrefs } from './sandbox.ts'
 
-test('an installation past setup is invited to star, then once more at the fifth prompt', async () => {
+test('Nimbus keeps GitHub invitations out of setup and the fifth prompt', async () => {
   const { browser, page } = await attach()
   const name = `Star invitation e2e ${Date.now()}`
+  const restore = await withPrefs(page, { promptsSent: 3, githubStarAsk: { kind: 'never' } })
   let botId: string | undefined
   try {
-    await page.reload() // A sheet this window already closed would hold off: the count starts over here.
-    const bot = await steerBot(page, name, 120)
-    botId = bot.id
-    await setPref(page, 'promptsSent', 3)
-    await setPref(page, 'githubStarAsk', { kind: 'never' })
-    const first = page.getByText('Star Codync on GitHub')
-    await expect(first).toBeVisible()
-    await page.getByRole('button', { name: 'Not now' }).click()
-    await expect(first).toBeHidden()
+    botId = (await steerBot(page, name, 1)).id
+    await page.reload()
+    const row = page.locator('.roster-row', { hasText: name })
+    await expect(row).toBeVisible()
+    const prompt = page.getByRole('dialog').filter({ hasText: /Star on GitHub|Star (Codync|Nimbus) on GitHub|Enjoying (Codync|Nimbus)\?/ })
+    await expect(prompt).toHaveCount(0)
+    await row.click()
 
-    await page.locator('.roster-row', { hasText: name }).click()
-    const second = page.getByText('Enjoying Codync?')
-
-    await typeMessage(page, 'fourth')
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('promptsSent'))).toBe('4')
-    await expect(second).toBeHidden()
-
-    await typeMessage(page, 'fifth')
-    await expect(second).toBeVisible()
-    await page.getByRole('button', { name: 'Not now' }).click()
-    await expect(second).toBeHidden()
-    expect(await page.evaluate(() => localStorage.getItem('githubStarAsk'))).toBe('{"kind":"done"}')
-
-    await typeMessage(page, 'sixth')
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('promptsSent'))).toBe('6')
-    await expect(second).toBeHidden()
+    // An older installation that declined the first invitation would be asked again on its fifth prompt.
+    await setPref(page, 'githubStarAsk', { kind: 'asked' })
+    for (const [i, text] of ['fourth', 'fifth', 'sixth'].entries()) {
+      await typeMessage(page, text)
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('promptsSent'))).toBe(String(i + 4))
+      const messages = page.getByRole('log', { name: 'Messages' })
+      await expect(messages.getByText(text, { exact: true })).toBeVisible()
+      await expect(messages.getByText(/Done$/).nth(i)).toBeVisible()
+      await expect(prompt).toHaveCount(0)
+    }
+    expect(await page.evaluate(() => localStorage.getItem('githubStarAsk'))).toBe('{"kind":"asked"}')
   } finally {
-    await setPref(page, 'githubStarAsk', { kind: 'done' })
+    await restore()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }

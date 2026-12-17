@@ -15,8 +15,8 @@ const DRIVER: &str = "driver-1";
 /// The one running process a menubar read was bound to (`nimbusTarget.pid`).
 const PID: i32 = 4242;
 
-fn quit(pid: i32) -> Option<Menu> {
-    Some(Menu::Quit { app: "TextEdit".into(), pid })
+fn quit(pid: i32) -> Menu {
+    Menu::Quit { app: "TextEdit".into(), pid }
 }
 
 /// The plan's cap (Decided 24: at most 16 surfaces per holder), written out so a changed constant fails here.
@@ -176,12 +176,12 @@ fn a_new_helper_link_or_a_restart_voids_every_ref() {
 #[test]
 fn a_read_in_another_driver_session_voids_every_ref_of_the_one_before() {
     let mut refs = Refs::default();
-    let menubar = HashMap::from([("@s1:e90".to_owned(), quit(PID)), ("@s1:e93".to_owned(), Some(Menu::New))]);
+    let menubar = HashMap::from([("@s1:e90".to_owned(), Some(quit(PID))), ("@s1:e93".to_owned(), Some(Menu::New))]);
     refs.remember(HOLDER, GENERATION, DRIVER, "menubar:TextEdit".into(), menubar);
     refs.remember(HOLDER, GENERATION, DRIVER, "window:TextEdit:w-1".into(), window(&["@s2:e4"]));
     assert_eq!(refs.driver(), Some(DRIVER));
     // Until a read says otherwise the refs stay addressed to the session that read them, never to a newer one.
-    assert_eq!(accepted(&refs, HOLDER, GENERATION, "@s1:e90"), quit(PID));
+    assert_eq!(accepted(&refs, HOLDER, GENERATION, "@s1:e90"), Some(quit(PID)));
     assert_eq!(refs.driver(), Some(DRIVER), "a check never moves refs to another session");
 
     // One read of an unrelated surface in the restarted driver's session.
@@ -193,9 +193,9 @@ fn a_read_in_another_driver_session_voids_every_ref_of_the_one_before() {
     assert_eq!(accepted(&refs, HOLDER, GENERATION, "@s3:e1"), None);
 
     // The menubar read again there: its refs are that read's, and Quit is bound to the process that read found.
-    let menubar = HashMap::from([("@s4:e90".to_owned(), quit(PID + 1)), ("@s4:e93".to_owned(), Some(Menu::New))]);
+    let menubar = HashMap::from([("@s4:e90".to_owned(), Some(quit(PID + 1))), ("@s4:e93".to_owned(), Some(Menu::New))]);
     refs.remember(HOLDER, GENERATION, "driver-2", "menubar:TextEdit".into(), menubar);
-    assert_eq!(accepted(&refs, HOLDER, GENERATION, "@s4:e90"), quit(PID + 1));
+    assert_eq!(accepted(&refs, HOLDER, GENERATION, "@s4:e90"), Some(quit(PID + 1)));
     assert_eq!(accepted(&refs, HOLDER, GENERATION, "@s3:e1"), None, "one session: both surfaces stay");
     for stale in ["@s1:e90", "@s1:e93", "@s2:e4"] {
         refused(&refs, HOLDER, GENERATION, stale);
@@ -230,7 +230,7 @@ fn a_holder_that_ended_keeps_nothing_and_anothers_end_changes_nothing() {
 #[test]
 fn a_menubar_ref_says_what_it_presses_and_a_window_ref_never_does() {
     let mut refs = Refs::default();
-    let menubar = HashMap::from([("@s1:e90".to_owned(), quit(PID)), ("@s1:e93".to_owned(), Some(Menu::New))]);
+    let menubar = HashMap::from([("@s1:e90".to_owned(), Some(quit(PID))), ("@s1:e93".to_owned(), Some(Menu::New))]);
     refs.remember(HOLDER, GENERATION, DRIVER, "menubar:TextEdit".into(), menubar);
     refs.remember(HOLDER, GENERATION, DRIVER, "window:TextEdit:w-1".into(), window(&["@s2:e4"]));
     // Quit says the app and the one process its read was bound to, exactly as read.

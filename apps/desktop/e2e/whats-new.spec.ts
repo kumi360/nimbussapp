@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test'
+import { resolve } from 'node:path'
 import { announcements, due, phrases } from '../src/renderer/lib/whats-new.ts'
 import { attach, setPref } from './sandbox.ts'
 
-// What's new (docs/features/whats-new.md) after an update from 0.0.0: the window shows only what announcements.json
-// says is due on this version, once. When nothing is due on this version, a temporary entry for it walks the window itself.
-test("an update shows the due What's new once, and nothing when none is due", async () => {
+const fixture = `/@fs${resolve(__dirname, 'update-card-fixture.tsx')}`
+
+test("Nimbus starts without What's new, while the standalone release sheet shows due announcements once", async () => {
   const { browser, page } = await attach()
   try {
     const version = await page.evaluate(() => window.codync.appVersion)
@@ -14,13 +15,22 @@ test("an update shows the due What's new once, and nothing when none is due", as
 
     await setPref(page, 'whatsNewSeen', '0.0.0')
     await page.reload()
+    await expect(page.locator('.nav-rail')).toBeVisible()
+    await expect(sheet).toHaveCount(0)
+    expect(await seen()).toBe(JSON.stringify('0.0.0'))
+
+    const mount = () => page.evaluate(async (path) => {
+      const { mountReleaseSheet } = await import(path) as typeof import('./update-card-fixture.tsx')
+      ;(window as unknown as { unmountSheet: () => void }).unmountSheet = mountReleaseSheet()
+    }, fixture)
+    await mount()
     if (shown.length === 0) {
       await expect.poll(seen).toBe(JSON.stringify(version))
       await expect(sheet).toBeHidden()
       return
     }
     await expect(sheet).toBeVisible()
-    for (const phrase of phrases(shown)) await expect(sheet.getByText(phrase, { exact: true })).toBeVisible()
+    for (const phrase of phrases(shown)) await expect(sheet.getByText(phrase.replaceAll('Codync', 'Nimbus'), { exact: true })).toBeVisible()
     // Every clip is loaded and playing (muted, in a loop).
     const clips = sheet.locator('video')
     const withClip = shown.flatMap((a) => a.features ?? []).filter((f) => f.media)
@@ -32,9 +42,13 @@ test("an update shows the due What's new once, and nothing when none is due", as
     await expect(sheet).toBeHidden()
 
     await page.reload()
-    await expect(page.locator('#root')).not.toBeEmpty()
+    await expect(page.locator('.nav-rail')).toBeVisible()
+    await expect(sheet).toHaveCount(0)
+    await mount()
+    await expect(page.locator('.e2e-release-sheet')).toHaveCount(1)
     await expect(sheet).toBeHidden()
   } finally {
+    await page.evaluate(() => (window as unknown as { unmountSheet?: () => void }).unmountSheet?.())
     await page.evaluate(() => localStorage.setItem('whatsNewSeen', JSON.stringify(window.codync.appVersion)))
     await browser.close()
   }

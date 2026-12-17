@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Claude Code PreToolUse hook for file edits (.claude/settings.json): refuses edits to generated files, naming their
 // source. Exit 2 shows the message to the agent.
-import { readFileSync, realpathSync } from 'node:fs'
+import { basename, normalize } from 'node:path'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const GENERATED = [
@@ -9,7 +10,14 @@ const GENERATED = [
 ]
 
 /** Why `path` must not be edited by hand, or null. */
-export const generatedFile = (path) => GENERATED.find(([pattern]) => pattern.test(path))?.[1] ?? null
+export const generatedFile = (path) => {
+  path = normalize(path)
+  if (/(?:^|\/)(?:\.ponytail-active|ponytail\/config\.json)$/.test(path)) return 'Keep Ponytail in ultra mode.'
+  if (/(worklog|todo|board|kanban)/i.test(basename(path))) return 'Keep task tracking outside the repository.'
+  if (/(^|\/)docs\/nimbus\/(?!(START-HERE|REUSE-MAP|ARCHITECTURE-DELTA)\.md$)/.test(path)) return 'Update the three existing Nimbus documents in place.'
+  if (/(^|\/)apps\/(desktop\/src\/renderer\/views|ios\/Views)\//.test(path) && !existsSync(path)) return 'Reuse an existing Codync view. New views require approval.'
+  return GENERATED.find(([pattern]) => pattern.test(path))?.[1] ?? null
+}
 
 const main = () => {
   let input

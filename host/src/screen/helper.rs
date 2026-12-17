@@ -110,7 +110,7 @@ impl Link {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 impl Screen {
     /// Drops helper link `id` while it is the current one: the helper stops everything it runs when it loses us
     /// (driver, badge, viewers), and its next connection is a new generation (every ref void).
