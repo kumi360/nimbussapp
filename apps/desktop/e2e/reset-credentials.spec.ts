@@ -24,7 +24,7 @@ test('Saved credentials › Reset asks twice, deletes the saved credentials, and
     const everything = dialog.locator('.settings-row', { hasText: 'All data' })
     await everything.getByRole('button', { name: 'Reset everything', exact: true }).click()
     await page.getByRole('alertdialog', { name: 'Reset all data?' }).getByRole('button', { name: 'Reset everything', exact: true }).click()
-    const erase = page.getByRole('alertdialog', { name: "Delete all of Codync's data for good?" })
+    const erase = page.getByRole('alertdialog', { name: "Delete all of Nimbus's data for good?", exact: true })
     await erase.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(erase).toBeHidden()
     const row = dialog.locator('.settings-row', { hasText: 'Saved credentials' }).first()

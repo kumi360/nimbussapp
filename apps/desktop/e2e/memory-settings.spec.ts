@@ -33,8 +33,8 @@ test('remembering you is on by default, and dreaming runs at the pace the user p
 
     await details.getByRole('tab', { name: 'This bot', exact: true }).click()
     await expect(person).toHaveCount(0)
-    // No harness memory switch on this agent: Codync's memory stays and offers no switch.
-    await expect(details.getByRole('switch', { name: "Codync's memory" })).toHaveCount(0)
+    // No harness memory switch on this agent: Nimbus's memory stays and offers no switch.
+    await expect(details.getByRole('switch', { name: "Nimbus's memory" })).toHaveCount(0)
 
     await details.getByRole('tab', { name: 'Dreams', exact: true }).click()
     // The host's defaults show until the user picks.
@@ -74,20 +74,20 @@ test('each memory switch has its own row, and keeping both memories asks first',
     await own.click()
     await dialog.getByRole('button', { name: 'Turn on', exact: true }).click()
     await expect.poll(async () => (await settings(page, botId!)).harnessMemory).toBe(true)
-    const codync = details.getByRole('switch', { name: "Codync's memory" })
+    const codync = details.getByRole('switch', { name: "Nimbus's memory" })
     await expect(codync).toHaveAttribute('aria-checked', 'true')
     await expect(details.getByText("Both memories are on: things may be remembered twice, and edits here don't reach Claude Code's own memory.")).toBeVisible()
-    // The agent's own memory and Codync's sit in rows of their own, one above the other.
+    // The agent's own memory and Nimbus's sit in rows of their own, one above the other.
     const inRow = (name: string) => page.getByRole('switch', { name, exact: true })
-    await expect(rows.filter({ has: inRow("Codync's memory") })).toHaveCount(1)
-    await expect(rows.filter({ has: inRow("Codync's memory") }).filter({ has: inRow("Claude Code's own memory") })).toHaveCount(0)
+    await expect(rows.filter({ has: inRow("Nimbus's memory") })).toHaveCount(1)
+    await expect(rows.filter({ has: inRow("Nimbus's memory") }).filter({ has: inRow("Claude Code's own memory") })).toHaveCount(0)
     const [above, below] = [await own.boundingBox(), await codync.boundingBox()]
     expect(below!.y).toBeGreaterThan(above!.y + above!.height)
 
     await codync.click()
     await expect.poll(async () => (await settings(page, botId!)).codyncMemory).toBe(false)
     await codync.click()
-    const again = page.getByRole('alertdialog', { name: "Turn on Codync's memory?" })
+    const again = page.getByRole('alertdialog', { name: "Turn on Nimbus's memory?" })
     await again.getByRole('button', { name: 'Turn on', exact: true }).click()
     await expect.poll(async () => (await settings(page, botId!)).codyncMemory).toBe(true)
   } finally {

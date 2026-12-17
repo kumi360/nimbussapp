@@ -1,6 +1,8 @@
 // Loaded into the running window by e2e/update-card.spec.ts (through the dev server): the app's own
 // update cards over the window, for a version mismatch and an app floor a sandbox never reaches.
 import type { AppLanguage } from '../src/shared/l10n'
+import { useWhatsNew } from '../src/renderer/lib/use-whats-new'
+import { WhatsNewSheet } from '../src/renderer/views/WhatsNewSheet'
 import { Observable } from '../src/renderer/lib/observable'
 import { prefs } from '../src/renderer/lib/prefs'
 import type { AppModel } from '../src/renderer/store/app-model'
@@ -52,4 +54,13 @@ export function mountHowTo() {
 /** Picks a language in Settings while the cards stay on screen. */
 export function speak(language: AppLanguage) {
   prefs.appLanguage.set(language)
+}
+
+/** Exercise the retained release sheet independently of Nimbus startup, where it is not mounted. */
+function ReleaseSheet() {
+  return <WhatsNewSheet {...useWhatsNew(true)} />
+}
+
+export function mountReleaseSheet() {
+  return mountOverlay('e2e-release-sheet', <ReleaseSheet />)
 }
