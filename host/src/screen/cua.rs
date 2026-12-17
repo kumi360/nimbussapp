@@ -1,4 +1,4 @@
-//! Computer driver for Linux and Windows. macOS uses agent_desktop.rs.
+//! Computer driver for Linux and Windows. macOS uses `agent_desktop.rs`.
 
 use super::Screen;
 use anyhow::{Context, Result, anyhow, bail};
