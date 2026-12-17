@@ -1,6 +1,6 @@
-// A local cloud for the real Codync Dev apps (iOS simulator, Android emulator, desktop sandbox), isolated from the
-// shared dev cloud (docs/guides/cloud-computer-testing.md): it accepts dev Clerk sign-ins and creates cloud computers
-// on the provider each tester gives a key in the app. Boat machines (BOAT_API_KEY or BOAT_API_KEY_FILE, as for
+// Local Worker fixture with synthetic authentication. No shared development sign-in.
+// Provider-backed runs are opt-in (docs/guides/cloud-computer-testing.md).
+// Boat machines (BOAT_API_KEY or BOAT_API_KEY_FILE, as for
 // `npm run e2e:cloud`) boot the host under test and are forwarded to this computer; InstaBox machines
 // (INSTABOX_API_KEY or INSTABOX_API_KEY_FILE) and E2B sandboxes (E2B_API_KEY or E2B_API_KEY_FILE) reach this cloud
 // through a Cloudflare quick tunnel, which then serves every machine, and fetch CODYNC_HOST_LINUX_BIN (else the released host) through a second one. Ctrl-C deletes the
@@ -70,7 +70,6 @@ await cloud.start(
     ...(filesUrl ? { CLOUD_HOST_BINARY_URL: `${filesUrl}/codync-host` } : {}),
     ...(stub ? { INSTABOX_API_URL: stub, E2B_API_URL: stub, BOAT_API_URL: stub } : {}),
   },
-  { clerk: "dev" },
 ).catch(async (e: unknown) => {
   console.error(String(e));
   await shutdown(1);
@@ -78,18 +77,7 @@ await cloud.start(
 
 const port = cloud.port;
 if (process.env.CODYNC_STACK_INFO) writeFileSync(process.env.CODYNC_STACK_INFO, JSON.stringify({ url: cloud.url, certPub: cloud.certPub }));
-console.log(`
-Local cloud for Codync Dev apps: ${cloud.url} (dev Clerk sign-ins; test account: any name+clerk_test@example.com, code 424242)
-  iOS simulator:    SIMCTL_CHILD_CODYNC_CLOUD_URL=${cloud.url} xcrun simctl launch <udid> com.pokai.Codync.ios.dev
-  Desktop sandbox:  CODYNC_CLOUD_URL=${cloud.url} CODYNC_DEVICE_CERT_KEY=${cloud.certPub} npm run dev -- --cloud   (in apps/desktop)
-  Android emulator: adb -s <serial> reverse tcp:${port} tcp:${port}, built with -PcodyncCloudUrl=${cloud.url} plus -PcodyncClerkPublishableKey and -PcodyncPushRelayUrl
-${
-  providers
-    ? `Cloud computers: ${HOST_LINUX_BIN ? `boot ${HOST_LINUX_BIN}` : "boot the released host"}; ${tunneled ? `they reach this cloud at ${hostCloudUrl}` : "each new one is forwarded here"}.
-Keys to paste in the app: ${[key && "Boat: the one in BOAT_API_KEY_FILE (limited to the codync environment)", ibx && "InstaBox: the one in INSTABOX_API_KEY_FILE", e2b && "E2B: the one in E2B_API_KEY_FILE"].filter(Boolean).join("; ")}.`
-    : "Cloud computers: off (start with BOAT_API_KEY_FILE, INSTABOX_API_KEY_FILE or E2B_API_KEY_FILE to test them)."
-} Ctrl-C to stop.
-`);
+console.log(`Local cloud: ${cloud.url} (synthetic tokens only). Cloud computers: ${providers ? "enabled" : "off"}. Ctrl-C to stop.`);
 
 const forwarded = new Set<string>();
 watch = setInterval(async () => {

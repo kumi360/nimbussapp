@@ -1,5 +1,4 @@
-// What every end-to-end script needs: a local D1 + `wrangler dev`, Clerk test tokens (or the dev Clerk
-// instance, for real apps), signed and unsigned calls to the local cloud, D1 queries, a file server, a lock
+// The local Worker, synthetic tokens, signed and unsigned calls, D1 queries, a file server, a lock
 // for runs that share an outside resource, and the child processes to clean up.
 
 import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
@@ -66,15 +65,6 @@ function keptCertKey(file: string): KeyPair {
   const pair = generateKeyPairSync("ed25519");
   writeFileSync(file, JSON.stringify(pair.privateKey.export({ format: "jwk" })), { mode: 0o600 });
   return pair;
-}
-
-/** The dev Clerk instance's issuer and public key, so a local cloud accepts real apps signed in to Codync Dev. */
-async function devClerk(): Promise<Record<string, string>> {
-  const issuer = /\[env\.dev\][\s\S]*?CLERK_ISSUER = "([^"]+)"/.exec(readFileSync(join(CLOUD_DIR, "wrangler.toml"), "utf8"))?.[1];
-  if (!issuer) throw new Error("no CLERK_ISSUER in wrangler.toml [env.dev]");
-  const { keys } = (await (await fetch(`${issuer}/.well-known/jwks.json`)).json()) as { keys: JsonWebKey[] };
-  const pem = createPublicKey({ key: keys[0]!, format: "jwk" }).export({ type: "spki", format: "pem" }).toString();
-  return { CLERK_ISSUER: issuer, CLERK_JWT_KEY: oneLine(pem) };
 }
 
 /** Serves `files` (published name → absolute path) on `port`, for machines that reach this computer. */
@@ -148,18 +138,17 @@ export class LocalCloud {
     return child;
   }
 
-  /** Migrates the local D1 and starts `wrangler dev` with `vars`, accepting test tokens from `token()` or, with
-   * `clerk: "dev"`, sessions of the dev Clerk instance (real Codync Dev apps). */
-  async start(vars: Record<string, string> = {}, o: { clerk?: "test" | "dev" } = {}) {
+  /** Migrates the local D1 and starts `wrangler dev` with test tokens from `token()`. */
+  async start(vars: Record<string, string> = {}) {
     const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "codync-local", "--local", "--env", "local", "--persist-to", this.persist], {
       cwd: CLOUD_DIR,
       encoding: "utf8",
       env: { ...process.env, CI: "1" },
     });
     if (migrate.status !== 0) throw new Error(`migrations failed: ${migrate.stderr}`);
-    const clerk = o.clerk === "dev" ? await devClerk() : { CLERK_ISSUER: ISSUER, CLERK_JWT_KEY: jwtKey };
+    const clerk = { CLERK_ISSUER: ISSUER, CLERK_JWT_KEY: jwtKey };
     const cert = { DEVICE_CERT_KEY: JSON.stringify(this.cert.privateKey.export({ format: "jwk" })) };
-    const varArgs = Object.entries({ ...clerk, ...cert, ...vars }).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
+    const varArgs = Object.entries({ ...vars, ...clerk, ...cert }).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
     // `--test-scheduled`: `cron()` runs the Worker's cron jobs on demand.
     this.run(WRANGLER, ["dev", "--env", "local", "--ip", "127.0.0.1", "--port", String(this.port), "--persist-to", this.persist, "--test-scheduled", ...varArgs]);
     await waitFor("cloud /v1/health", () => fetch(`${this.url}/v1/health`).then((r) => r.ok || undefined).catch(() => undefined), 60_000);
