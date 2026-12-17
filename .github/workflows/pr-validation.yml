@@ -3,7 +3,7 @@ name: PR validation
 # Every pull request (human and bot authors alike) must fill in .github/pull_request_template.md's Validation section,
 # commit no screenshots outside asset folders, and carry no secrets in its body or added lines.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
@@ -16,6 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Only the trusted base supplies executable validation code and the checklist.
+          ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: |
             tools/pr-validation.py
             .github/pull_request_template.md
