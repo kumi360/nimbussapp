@@ -11,10 +11,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 // the Clerk secret key stays in dev.mjs.
 const NOT_FOR_THE_CLOUD = ['BOAT_API_KEY', 'BOAT_API_KEY_FILE', 'INSTABOX_API_KEY', 'INSTABOX_API_KEY_FILE', 'CODYNC_HOST_LINUX_BIN', 'CODYNC_CLERK_SECRET_KEY']
 
-/** Whether this checkout changes cloud/ against origin/dev, committed or not. */
+/** Whether this checkout changes cloud/ against origin/main, committed or not. */
 export function changesCloud(root) {
   const git = (...args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' }).stdout?.trim() ?? ''
-  const base = git('merge-base', 'origin/dev', 'HEAD')
+  const base = git('merge-base', 'origin/main', 'HEAD')
   return Boolean(base && (git('diff', '--name-only', base, '--', 'cloud') || git('status', '--porcelain', '--', 'cloud')))
 }
 

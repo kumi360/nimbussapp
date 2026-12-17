@@ -8,8 +8,43 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const upstream = String.raw`leepokai/(Codync|codync-[a-z]+)|codync\.dev|clerk|posthog|cua-driver`
+const upstreamScript = new RegExp(upstream, 'i')
+
 /** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
 export const CHECKS = [
+  {
+    name: 'ponytail-contract',
+    run: (src) => {
+      const body = (src.read('AGENTS.md') ?? '').replace(/<!--[\s\S]*?-->/g, '')
+      const rules = body.split('\n').filter((line) => !/^\s*#/.test(line) && /\bPonytail(?: Mode:)? \w+/i.test(line)
+        && /\bPlanning\b/i.test(line) && /\bCoding\b/i.test(line) && /\bTesting\b/i.test(line) && /\/ponytail-review\b/.test(line))
+      return rules.length === 1 && /\bPonytail(?: Mode:)? ultra\b/i.test(rules[0]) ? [] : ['AGENTS.md']
+    },
+    message: 'Require Ponytail ultra for planning, coding and testing and an independent /ponytail-review.',
+  },
+  {
+    name: 'nimbus-overlay',
+    run: (src) => src.overlay().length > 3 ? ['docs/nimbus/'] : [],
+    message: 'Update the three existing Nimbus overlay pages in place.',
+  },
+  {
+    name: 'ponytail-shortcut',
+    run: (src) => src.grep('(//|#|/[*]|<!--)[[:space:]]*shortcut:', ['*.rs', '*.js', '*.mjs', '*.cjs', '*.ts', '*.tsx', '*.swift', '*.kt', '*.py', '*.sh', '*.yml', '*.yaml', '*.md', '.githooks'])
+      .filter((line) => !/shortcut:\s*[^,\s][^,]*,\s*[^,\s]/.test(line.replace(/(\*\/|-->)\s*$/, '')))
+      .map((line) => line.split(':', 2).join(':')),
+    message: 'Use shortcut: <ceiling>, <upgrade trigger> in comments.',
+  },
+  {
+    name: 'nimbus-master-secret',
+    run: (src) => src.grep('MINIMA_API_KEY|DEEPSEEK_API_KEY|NANGO_SECRET_KEY|FLY_API_TOKEN', ['deploy', 'host'], ['-I', '-l']),
+    message: 'Remove master secret references from deploy and host. Use tenant-scoped grants.',
+  },
+  {
+    name: 'ponytail-size',
+    run: (src) => src.size(),
+    message: 'Split the change or include ponytail-size-override: followed by a concrete reason.',
+  },
   {
     name: 'tracing-error-format',
     // `error = %e`, `err = ?e`, and the shorthand `%error` / `?e` as a macro argument.
@@ -29,8 +64,20 @@ export const CHECKS = [
   },
   {
     name: 'nimbus-upstream-leak',
-    pattern: String.raw`(leepokai/(Codync|codync-[a-z]+)|discord\.codync\.dev|POSTHOG_CLI_API_KEY|cua-driver)`,
-    paths: ['.github/workflows', '.claude/workflows', '.claude/skills', '.agents/skills', '.githooks'],
+    run: (src) => [
+      ...src.files(['cloud/package.json', 'relay/package.json', 'discord/package.json']).filter((file) => {
+        try {
+          return Object.values(JSON.parse(src.read(file)).scripts ?? {}).some((script) => upstreamScript.test(script))
+        } catch {
+          return true
+        }
+      }),
+      ...src.grep(upstream,
+        ['.github/workflows', '.githooks', '.claude/settings.json', '.codex/config.toml', 'deploy', '*/wrangler.toml', '*/wrangler.json*', 'apps/shared/Config'], ['-i', '-I'])
+        .filter((line) => !/^[^:]+:\d+:\s*(#|\/\/)/.test(line)).map((line) => line.split(':', 2).join(':')),
+      ...src.grep(String.raw`leepokai/(Codync|codync-[a-z]+)|discord\.codync\.dev|POSTHOG_CLI_API_KEY|cua-driver`,
+        ['.claude/workflows', '.claude/skills', '.agents/skills'], ['-l']),
+    ],
     message: 'Remove upstream Codync publish/Discord/PostHog/cua-driver references from active Nimbus CI, hooks, and workflow skills (docs/nimbus/START-HERE.md).',
   },
 ]
@@ -77,7 +124,7 @@ const brandDrift = (src) => {
 const tooLong = (src, files, limit) => src.files(files).flatMap((file) => {
   const text = src.read(file)
   if (text === null) return []
-  const lines = text.split('\n').length - 1
+  const lines = text.split('\n').length - Number(text.endsWith('\n'))
   return lines > limit ? [`${file}: ${lines} lines (limit ${limit})`] : []
 })
 
@@ -103,6 +150,28 @@ const source = (cwd, staged) => {
   }
   return {
     /** The files of `paths` to check (paths without glob characters): existing ones, or the changed ones when staged. */
+    overlay: () => git(['ls-files', '-z', '--cached', ...(staged ? [] : ['--others', '--exclude-standard']), '--', 'docs/nimbus/'])
+      .split('\0').filter((file) => file && (staged || existsSync(join(cwd, file)))),
+    size() {
+      let base = process.env.NIMBUS_LINT_BASE
+      if (!staged && !base) {
+        base = git(['rev-parse', '-q', '--verify', 'refs/remotes/origin/main'], { emptyOnNoMatch: true }).trim()
+      }
+      if (base && !/^[a-f0-9]{40}$/.test(base)) throw new Error('Expected a full base commit SHA')
+      const args = staged ? ['--cached'] : base && !/^0+$/.test(base) ? [git(['merge-base', base, 'HEAD']).trim()] : ['HEAD']
+      const rows = lines(git(['diff', '--numstat', ...args, '--']))
+      const net = rows.reduce((sum, line) => {
+        const [added, removed] = line.split('\t')
+        return added === '-' ? sum : sum + Number(added) - Number(removed)
+      }, 0)
+      if (net <= 300) return []
+      const message = `Net change +${net} lines (warning above 300, limit 600).`
+      const reason = staged ? process.env.PONYTAIL_SIZE_OVERRIDE : !process.env.PR_BODY && process.env.GITHUB_EVENT_NAME !== 'pull_request'
+        ? git(['log', '-1', '--format=%B']) : process.env.PR_BODY
+      if (net > 600 && !/^ponytail-size-override:[ \t]+\S.*$/m.test(reason ?? '')) return [message]
+      console.warn(message)
+      return []
+    },
     files: (paths) => (staged ? changed(paths) : paths.filter((file) => existsSync(join(cwd, file)))),
     /** `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. */
     grep(pattern, paths, extra = []) {

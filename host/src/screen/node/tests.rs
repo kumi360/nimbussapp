@@ -342,7 +342,7 @@ async fn acted(node: &Arc<Node>, helper: &mut Helper, tool: &str, args: &Value, 
     }
 }
 
-/// Turn `A` reads TextEdit's window 7 through the helper, so `@s1:e2` is a ref of its latest read.
+/// Turn `A` reads `TextEdit`'s window 7 through the helper, so `@s1:e2` is a ref of its latest read.
 async fn read_window(node: &Arc<Node>, helper: &mut Helper) {
     let tree = json!({"role":"window","children":[{"role":"button","ref_id":"@s1:e2"}]});
     let window = json!({

@@ -18,6 +18,13 @@ const hook = fileURLToPath(new URL('./edit-guard.mjs', import.meta.url))
 const call = (file_path) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Edit', tool_input: { file_path } }), encoding: 'utf8' })
 let r = call('/repo/apps/Codync.xcodeproj/project.pbxproj')
 check(r.status === 2 && r.stderr.includes('project.yml'), `hook blocks with the fix: ${r.status} ${r.stderr}`)
+for (const path of [
+  'docs/nimbus/FOURTH.md', 'docs/worklog.md', 'TODO.txt', 'tracking-board.md', 'kanban.md',
+  'apps/desktop/src/renderer/views/NewView.tsx', 'apps/ios/Views/NewView.swift',
+]) check(call(fileURLToPath(new URL(`../../${path}`, import.meta.url))).status === 2, `refuses: ${path}`)
+for (const path of ['docs/nimbus/START-HERE.md', 'apps/ios/Views/BotListView.swift']) {
+  check(call(fileURLToPath(new URL(`../../${path}`, import.meta.url))).status === 0, `allows existing: ${path}`)
+}
 r = call('/repo/README.md')
 check(r.status === 0, `hook passes other files: ${r.status}`)
 

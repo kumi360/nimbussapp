@@ -33,13 +33,9 @@ with the release notes in `WhatsNew.md` here.
 ## Account and push configuration
 
 A clean checkout builds `com.pokai.Codync.android.dev` (Codync Dev) or
-`com.pokai.Codync.android` (Codync). Debug/release read their account configuration from
-`apps/shared/Config/dev.plist` and `main.plist`. The default push relay comes from
-`CodyncKit/Client/SharedStore.swift`.
-
-Firebase client configuration is deployment-specific and excluded from Git (the
-official one comes from the `codync-auth` Firebase project: a CI secret, and
-`codyncGoogleServicesFile` locally). Without it the app builds, pairs and chats;
+`com.pokai.Codync.android` (Codync). Both builds default to device pairing with no cloud account or push relay.
+Only an explicit deployment configuration enables sign-in. Push also requires a
+matching Firebase client file, excluded from Git. Without it the app builds, pairs and chats.
 Account and State explain that push is unavailable. It does not request notification permission or schedule FCM
 registration in that configuration. Foreground task status remains available.
 

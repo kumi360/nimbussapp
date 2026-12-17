@@ -18,7 +18,7 @@ export const ROOT = join(CLOUD_DIR, "..");
 /** Test machines are named with this prefix (the cloud's `CLOUD_MACHINE_PREFIX`), on every provider. */
 export const TEST_PREFIX = "codync-e2e";
 const WRANGLER = join(CLOUD_DIR, "node_modules/.bin/wrangler");
-const ISSUER = "https://clerk.test.local"; // [env.local] CLERK_ISSUER
+const ISSUER = "https://clerk.test.local";
 
 export function step(name: string) {
   console.log(`\n▶ ${name}`);
@@ -157,7 +157,7 @@ export class LocalCloud {
       env: { ...process.env, CI: "1" },
     });
     if (migrate.status !== 0) throw new Error(`migrations failed: ${migrate.stderr}`);
-    const clerk = o.clerk === "dev" ? await devClerk() : { CLERK_JWT_KEY: jwtKey };
+    const clerk = o.clerk === "dev" ? await devClerk() : { CLERK_ISSUER: ISSUER, CLERK_JWT_KEY: jwtKey };
     const cert = { DEVICE_CERT_KEY: JSON.stringify(this.cert.privateKey.export({ format: "jwk" })) };
     const varArgs = Object.entries({ ...clerk, ...cert, ...vars }).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
     // `--test-scheduled`: `cron()` runs the Worker's cron jobs on demand.

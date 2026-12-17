@@ -20,8 +20,11 @@ export default defineConfig(async () => ({
           // The switch's two sides are tested directly (test/relay-account.test.ts).
           RELAY_NEEDS_ACCOUNT: "",
           // Never the real PostHog: the tests' fetch spies catch what goes here (test/cloud-analytics.test.ts).
+          ANALYTICS_ENV: "dev",
           POSTHOG_HOST: "https://posthog.test",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+          HOST_RELEASES_URL: "https://releases.test",
+          CLERK_ISSUER: "https://clerk.test.local",
           CLERK_JWT_KEY: publicKey.export({ type: "spki", format: "pem" }).toString(),
           TEST_CLERK_PRIVATE_JWK: JSON.stringify(privateKey.export({ format: "jwk" })),
           CLERK_WEBHOOK_SECRET: `whsec_${randomBytes(24).toString("base64")}`,

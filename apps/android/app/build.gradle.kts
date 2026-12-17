@@ -24,17 +24,9 @@ val deployment = Properties().apply {
 }
 fun deploymentValue(name: String): String? = providers.gradleProperty(name).orNull ?: deployment.getProperty(name)
 val accountOverrides = listOf("codyncCloudUrl", "codyncClerkPublishableKey", "codyncPushRelayUrl")
-check(accountOverrides.none { deploymentValue(it) != null } || accountOverrides.all { deploymentValue(it) != null }) {
+check(accountOverrides.none { deploymentValue(it) != null } || accountOverrides.all { !deploymentValue(it).isNullOrBlank() }) {
     "Override cloud, Clerk and push relay together in codync.local.properties or Gradle properties."
 }
-fun accountValue(variant: String, key: String): String {
-    val plist = rootProject.file("../shared/Config/$variant.plist").readText()
-    return requireNotNull(Regex("<key>$key</key>\\s*<string>([^<]*)</string>").find(plist)?.groupValues?.get(1)) {
-        "Missing $key in the shared $variant account configuration."
-    }
-}
-val upstreamRelay = rootProject.file("../ios/Kit/Sources/CodyncKit/Client/SharedStore.swift").readLines()
-    .first { it.contains("static let relayURL =") }.substringAfter('"').substringBefore('"')
 val firebaseConfig = deploymentValue("codyncGoogleServicesFile")?.takeIf(String::isNotBlank)?.let(::file)
 check(firebaseConfig == null || firebaseConfig.isFile) { "The configured Firebase file does not exist." }
 if (firebaseConfig != null) apply(plugin = "com.google.gms.google-services")
@@ -107,8 +99,11 @@ android {
         versionCode = productVersionCode
         versionName = productVersion
         testInstrumentationRunner = if (releaseTests) "com.codync.android.VoiceReleaseRunner" else "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "PUSH_RELAY_URL", javaString(deploymentValue("codyncPushRelayUrl") ?: upstreamRelay))
-        buildConfigField("boolean", "PUSH_CONFIGURED", (firebaseConfig != null).toString())
+        buildConfigField("String", "CLOUD_URL", javaString(deploymentValue("codyncCloudUrl").orEmpty()))
+        buildConfigField("String", "CLERK_PUBLISHABLE_KEY", javaString(deploymentValue("codyncClerkPublishableKey").orEmpty()))
+        val relayUrl = deploymentValue("codyncPushRelayUrl").orEmpty()
+        buildConfigField("String", "PUSH_RELAY_URL", javaString(relayUrl))
+        buildConfigField("boolean", "PUSH_CONFIGURED", (firebaseConfig != null && relayUrl.isNotBlank()).toString())
     }
     if (uploadKeystore != null) signingConfigs.create("upload") {
         storeFile = uploadKeystore
@@ -123,15 +118,11 @@ android {
             resValue("string", "app_name", deploymentValue("codyncAppName") ?: "Codync Dev")
             manifestPlaceholders["urlScheme"] = "codync-dev"
             buildConfigField("String", "URL_SCHEME", "\"codync-dev\"")
-            buildConfigField("String", "CLOUD_URL", javaString(deploymentValue("codyncCloudUrl") ?: accountValue("dev", "cloudURL")))
-            buildConfigField("String", "CLERK_PUBLISHABLE_KEY", javaString(deploymentValue("codyncClerkPublishableKey") ?: accountValue("dev", "clerkPublishableKey")))
         }
         release {
             resValue("string", "app_name", deploymentValue("codyncAppName") ?: "Codync")
             manifestPlaceholders["urlScheme"] = "codync"
             buildConfigField("String", "URL_SCHEME", "\"codync\"")
-            buildConfigField("String", "CLOUD_URL", javaString(deploymentValue("codyncCloudUrl") ?: accountValue("main", "cloudURL")))
-            buildConfigField("String", "CLERK_PUBLISHABLE_KEY", javaString(deploymentValue("codyncClerkPublishableKey") ?: accountValue("main", "clerkPublishableKey")))
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("upload")

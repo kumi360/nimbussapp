@@ -34,7 +34,7 @@ Give every reviewer the same absolute worktree, base commit, owned scope, change
 | Reviewer | Focus |
 | --- | --- |
 | Correctness | Concrete bugs, regressions, error handling, security, server-only bot invariant (zero local client bots/agents on client Macs), single-app `Nimbus` TCC, zero PostHog/Clerk/`codync.dev` leakage, and compatibility with older hosts/clients (`docs/reference/compatibility.md`). |
-| Completeness | All in-scope Nimbus surfaces (`host/`, macOS desktop, iOS, `private-relay/` — never demand Android, Windows/Linux desktop, PostHog, or Clerk parity), missing behavioral tests, and unapproved lint exceptions. Stale docs and the user manual are the Docs step's (except in a docs-only diff). |
+| Completeness | All in-scope Nimbus surfaces (`host/`, macOS desktop, iOS/iPadOS, Android, `cloud/`, `relay/`, `private-relay/` — never demand Windows/Linux desktop, PostHog, or Clerk parity), missing behavioral tests, and unapproved lint exceptions. Stale docs and the user manual are the Docs step's (except in a docs-only diff). |
 | Refactor | Responsibility splits, large files that split cleanly, long functions, layer leaks (*Host owns the logic*), missed reuse (`docs/nimbus/REUSE-MAP.md`), and Swift 6 / Rust 2024 / strict TypeScript conventions. Only suggestions worth their diff. |
 
 Each finding includes file, line when available, severity (`high`, `medium`, `low`), summary, concrete failure scenario (or cost of leaving a refactor), and suggested fix. Empty results are valid. Style preferences alone are not defects.
@@ -55,7 +55,8 @@ Give one independent tester (or yourself) the final change, exact flows, and the
 - Prefer isolated headless `npm run dev -- --cdp` in `apps/desktop` in the change's worktree (without Clerk or Codync Cloud). When `host/` is unchanged, reuse a compatible built host through `CODYNC_HOST_BIN`. Keep Apple build output in this checkout's `build/dd` via `tools/xcodebuild.sh`.
 - Walk changed flows on real apps:
   - **macOS Desktop**: Playwright (`timeout 1200 npm run e2e -- <specs>` against `npm run dev -- --cdp`, or `timeout 3000 npm run e2e` when `wholeSuite` is true). Native macOS GUI steps use headless brass-cursor `agent-desktop` only (never move the user's real cursor, steal keyboard focus, or raise windows).
-  - **iOS**: pair the worktree's iOS Simulator locally with the sandbox and run `timeout 1800 node tools/maestro-run.mjs --tags <tags>` under the Maestro lock (never Android emulators).
+  - **iOS**: pair the worktree's iOS Simulator locally with the sandbox and run `timeout 1800 node tools/maestro-run.mjs --tags <tags>` under the Maestro lock. Use the designated emulator host for Android.
+  - **Workers**: in each affected `cloud/` or `relay/` directory run `npm ci && npm run typecheck && npm test` locally without production credentials.
   - **Host & `private-relay/`**: run host tests one at a time (`cargo test`/`cargo nextest`), and `cd private-relay && npm run typecheck && npm test`.
 - Add or update only the spec or flow each changed flow needs. Edit an existing test only when it matches an intentional behavior change (and cite why); otherwise a failing test is a regression.
 - Record `platform`, `flow`, `result` (`pass`, `fail`, `preexisting`, `not_run`), tested SHA, role (`server` vs `node`), and observed evidence. Use `preexisting` only with one piece of evidence (same spec failing on latest `main` run or a single rerun). Missing or skipped required proof fails the gate.

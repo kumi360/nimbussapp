@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "deploy": "wrangler deploy",
+    "deploy": "python3 ../tools/release-deploy.py",
     "typecheck": "tsc",
     "test": "node --experimental-strip-types --no-warnings test/claim.test.ts && node --experimental-strip-types --no-warnings test/issues.test.ts"
   },

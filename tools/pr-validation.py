@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Checks a pull request: its body's Validation section (.github/pull_request_template.md) is filled in, it commits no
-screenshots or other images and videos outside the folders that hold them on purpose, and neither its body nor the lines
-its diff adds carry a secret.
+"""Checks a pull request: its body's Validation and Ponytail Cody-Reuse Gate sections (.github/pull_request_template.md)
+are filled in, it commits no screenshots or other images and videos outside the folders that hold them on purpose, and
+neither its body nor the lines its diff adds carry a secret.
 
 PR_BODY=<body> [PR_NUMBER=<n> GITHUB_REPOSITORY=<owner/repo>] python3 tools/pr-validation.py
 
@@ -18,6 +18,18 @@ import sys
 
 TEMPLATE = pathlib.Path(__file__).resolve().parent.parent / ".github/pull_request_template.md"
 ITEM = r"^\s*[-*] \[([ xX])\] (.+)$"
+# Each label of the Ponytail gate and what its value must look like.
+# shortcut: checks a path's shape, not that it exists or that the review ran, upgrade if PRs start faking either.
+PONYTAIL = {
+    "Ponytail Mode": r"ultra",
+    "Cody files inspected": r".*(?:\w/[\w.{]|\w\.\w{2,}).*",
+    "YAGNI cuts": r"(?!(?i:none)\W*$).+",
+    "Diff/dep budget": r"(?!(?i:none)\W*$).+",
+    "Shortcuts": r".+",
+}
+PLACEHOLDER = re.compile(
+    r"(?<!\w)<[a-z][^>]*>|\b(?:TODO|TBD)\b|path/to/|^\[.*\]$|^N/?A\b|^(?:text|placeholder)?\W*$", re.I)
+UNRESOLVED = re.compile(r"\b(?:must|should)[\s-]+fix\b(?!\W*(?:none|0|resolved\b.*)\W*$)", re.I | re.M)
 
 
 def checklist(body):
@@ -34,10 +46,31 @@ def required():
     return [text for _, text in items]
 
 
+def ponytail_problems(body):
+    """Problems in `body`'s Ponytail gate; comments and fenced examples don't count as filling it in."""
+    body = re.sub(r"<!--.*?(?:-->|\Z)", "", body.replace("\r\n", "\n"), flags=re.S)
+    body = re.sub(r"^ {0,3}(`{3,}|~{3,}).*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)", "", body, flags=re.M | re.S)
+    sections = re.findall(r"^## Ponytail Cody-Reuse Gate[ \t]*$(.*?)(?=^##? |\Z)", body, re.M | re.S)
+    if len(sections) != 1:
+        return ["The PR needs exactly one `## Ponytail Cody-Reuse Gate` section."]
+    section, found = sections[0], []
+    for label, pattern in PONYTAIL.items():
+        values = [value.strip() for value in re.findall(rf"^{label}:(.*)$", section, re.M)]
+        if len(values) != 1 or PLACEHOLDER.search(values[0]) or not re.fullmatch(pattern, values[0]):
+            hint = {"Ponytail Mode": "ultra", "Cody files inspected": "real file paths"}.get(label, "a real value")
+            found.append(f"Ponytail gate: needs exactly one `{label}:` line with {hint}")
+    reviewed = re.search(r"^/ponytail-review[ \t]*$.*^Verdict: Ship\.[ \t]*$", section, re.M | re.S)
+    if not reviewed or len(re.findall(r"\bverdict:", section, re.I)) != 1:
+        found.append("Ponytail gate: needs a `/ponytail-review` line, then its only verdict, `Verdict: Ship.`")
+    if UNRESOLVED.search(section):
+        found.append("Ponytail gate: unresolved Must fix or Should fix (fix it, then write `none` or `resolved` after it)")
+    return found
+
+
 def checklist_problems(body):
     items = checklist(body)
     if items is None:
-        return ["The `## Validation` section of the PR template is missing."]
+        return ["The `## Validation` section of the PR template is missing."] + ponytail_problems(body)
     unticked = [text for mark, text in items if mark == " "]
     found = [f"Unticked: {text} (tick it, adding \"N/A: <why>\" when it doesn't apply)" for text in unticked]
     need = required()
@@ -45,7 +78,7 @@ def checklist_problems(body):
     if len(items) < len(need):
         missing = [item for item in need if not any(text.startswith(item) for _, text in items)]
         found.append(f"Missing: {'; '.join(missing) or 'an item'} (keep every checklist item of the template)")
-    return found
+    return found + ponytail_problems(body)
 
 
 MEDIA = re.compile(r"\.(png|jpe?g|gif|webp|mp4|mov)$", re.I)

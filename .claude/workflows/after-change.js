@@ -151,7 +151,7 @@ const reviewAgent = async (prompt, opts) =>
 
 const LENSES = {
   correctness: 'correctness: bugs, regressions, broken edge cases, error handling, data loss, security, server-only bot invariant (zero local client bots/agents on client Macs), single-app Nimbus TCC, zero PostHog/Clerk/codync.dev leakage, and compatibility with older clients and hosts (docs/reference/compatibility.md). Report only real defects with a concrete failure scenario; style nits are not findings.',
-  completeness: `completeness: every in-scope Nimbus surface the change should reach (host, macOS desktop, iOS, private-relay; never demand Android, Windows/Linux desktop, PostHog, or Clerk parity), missing or weak behavioral tests, and every lint exception the change adds (a Rust #[expect], an eslint-disable, a swiftlint:disable) that meets none of the criteria in docs/guides/clean-code.md#lint-rules (its fix is changing the code). Report only real gaps; style nits are not findings. ${planned.docsOnly ? 'Also docs made stale by it (docs/, docs/nimbus/, AGENTS.md pointers, web/content/docs/): a docs-only diff gets no Docs step.' : 'Stale docs and the user manual are not findings here: the Docs step after the e2e walk updates them.'}`,
+  completeness: `completeness: every in-scope Nimbus surface the change should reach (host, macOS desktop, iOS/iPadOS, Android, cloud/, relay/, private-relay; never demand Windows/Linux desktop, PostHog, or Clerk parity), missing or weak behavioral tests, and every lint exception the change adds (a Rust #[expect], an eslint-disable, a swiftlint:disable) that meets none of the criteria in docs/guides/clean-code.md#lint-rules (its fix is changing the code). Report only real gaps; style nits are not findings. ${planned.docsOnly ? 'Also docs made stale by it (docs/, docs/nimbus/, AGENTS.md pointers, web/content/docs/): a docs-only diff gets no Docs step.' : 'Stale docs and the user manual are not findings here: the Docs step after the e2e walk updates them.'}`,
   refactor: 'refactor (docs/guides/clean-code.md "After every change"): responsibility splits, large files that split cleanly (no line limit), long functions, layer leaks (Host owns the logic), missed reuse (docs/nimbus/REUSE-MAP.md), language best practices (Swift 6, Rust 2024, strict TypeScript). Only suggestions worth their diff.',
 }
 // A light change gets one reviewer with every lens; standard and full get one reviewer per lens.
@@ -202,7 +202,7 @@ const { e2e } = planned
 const e2eMinutes = e2e.wholeSuite ? Math.max(LIMITS.e2e[tier], LIMITS.wholeSuite) : LIMITS.e2e[tier]
 // Each command ends well inside the step's limit, so the step reports instead of being left behind.
 const commandSeconds = (e2eMinutes - 10) * 60
-const platformsText = 'macOS desktop and iOS Simulator only (Linux host tests run via cargo; Windows/Linux desktop VMs and Android are out of scope for Nimbus).'
+const platformsText = 'macOS desktop, iOS/iPadOS and Android (emulators on the designated emulator host) as affected. Run Linux host tests via cargo and local cloud/ and relay/ suites for Worker changes.'
 const desktopText = e2e.wholeSuite
   ? `Desktop: the whole Playwright suite, \`timeout ${commandSeconds} npm run e2e\` in apps/desktop.`
   : e2e.specs.length

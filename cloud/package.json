@@ -7,8 +7,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --env local",
-    "deploy:dev": "wrangler deploy --env dev",
-    "deploy:main": "wrangler deploy",
+    "deploy:dev": "python3 ../tools/release-deploy.py",
+    "deploy:main": "python3 ../tools/release-deploy.py",
     "typecheck": "tsc && tsc -p test/e2e",
     "test": "vitest run",
     "e2e": "node --experimental-strip-types --no-warnings test/e2e/relay.e2e.ts",

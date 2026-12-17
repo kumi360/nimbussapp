@@ -1,6 +1,6 @@
 // Self-check for the repository lint: node tools/repo-lint-test.mjs. Runs it on a scratch repository.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { lint } from './repo-lint.mjs'
@@ -9,6 +9,8 @@ import { lint } from './repo-lint.mjs'
 // them, the scratch repository's init, add and commit would land there (once it committed onto the branch and set
 // core.bare in the shared config).
 for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
+
+for (const key of ['NIMBUS_LINT_BASE', 'PONYTAIL_SIZE_OVERRIDE', 'PR_BODY']) delete process.env[key]
 
 let failures = 0
 const check = (ok, what) => {
@@ -29,7 +31,8 @@ const names = (options) => lint(repo, options).map(([check]) => check.name).sort
 try {
   git('init', '-q')
   write('CLAUDE.md', 'rule\n'.repeat(100))
-  write('AGENTS.md', 'rule\n')
+  const contract = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8')
+  write('AGENTS.md', contract)
   write('GEMINI.md', 'rule\n')
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 24\n')
@@ -43,6 +46,45 @@ try {
   git('add', '-A')
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'base')
   check(names().length === 0, `a clean tree passes (docs explaining bans allowed): ${names()}`)
+
+  write('AGENTS.md', contract.replace('Ponytail Mode: ultra', 'Ponytail Mode: lite'))
+  check(names().includes('ponytail-contract'), 'blocks an inactive contract')
+  write('AGENTS.md', contract)
+  for (const name of ['REUSE-MAP', 'ARCHITECTURE-DELTA', 'FOURTH']) write(`docs/nimbus/${name}.md`, 'text\n')
+  check(names().includes('nimbus-overlay'), 'blocks a fourth overlay file')
+  rmSync(join(repo, 'docs/nimbus/FOURTH.md'))
+  write('host/src/config.rs', 'const KEY: &str = "MINIMA_API_KEY";\n')
+  write('cloud/wrangler.toml', 'route = "api.codync.dev/*"\n')
+  check(names().join() === 'nimbus-master-secret,nimbus-upstream-leak', 'blocks host keys and active upstream routes')
+  rmSync(join(repo, 'cloud/wrangler.toml'))
+  write('cloud/package.json', JSON.stringify({ scripts: { deploy: 'wrangler deploy --route api.codync.dev' } }))
+  check(names().includes('nimbus-upstream-leak'), 'blocks upstream npm deploys without a Wrangler route')
+  write('cloud/package.json', JSON.stringify({ dependencies: { '@clerk/backend': '3.20.1' } }))
+  for (const comment of ['// shortcut: one worker', '/* shortcut: one worker, */', 'run();' + '// shortcut: one worker']) {
+    write('host/src/config.rs', comment + '\n')
+    check(names().includes('ponytail-shortcut'), `shortcut must name an upgrade trigger: ${comment}`)
+  }
+  write('host/src/config.rs', '// shortcut: one worker, shard at 100 tenants\nstruct Keys { shortcut: bool }\n')
+  check(names().length === 0, 'allows a bounded shortcut and ordinary fields')
+  rmSync(join(repo, 'host/src/config.rs'))
+
+  const path = 'docs/nimbus/START-HERE.md'
+  for (const lines of [600, 601]) {
+    write(path, 'added\n'.repeat(lines + 1)) // One original line removed.
+    git('add', path)
+    check(names({ staged: true }).join() === (lines > 600 ? 'ponytail-size' : ''), `staged cap at ${lines} lines`)
+  }
+  process.env.PONYTAIL_SIZE_OVERRIDE = 'ponytail-size-override: keep the migration atomic'
+  check(names({ staged: true }).length === 0, 'a justified size override permits a large change')
+  delete process.env.PONYTAIL_SIZE_OVERRIDE
+  process.env.NIMBUS_LINT_BASE = git('rev-parse', 'HEAD').trim()
+  process.env.PR_BODY = 'ponytail-size-override:  '
+  check(names().includes('ponytail-size'), 'CI blocks a blank size justification')
+  process.env.PR_BODY += 'keep the migration atomic'
+  check(names().length === 0, 'CI accepts a justified override')
+  delete process.env.NIMBUS_LINT_BASE
+  delete process.env.PR_BODY
+  git('checkout', 'HEAD', '--', path)
 
   write('host/src/b.rs', 'tracing::warn!(error = %e, "x");\ntracing::warn!(error = ?err, "y");\n')
   for (const shorthand of ['tracing::warn!(%error, "x");', 'tracing::debug!(?e, bot = %id, "x");', 'tracing::warn!(err = %e, "x");']) {
@@ -72,7 +114,7 @@ try {
   git('add', 'docs.md')
   check(names({ staged: true }).length === 0, `staged checks only the commit's files: ${names({ staged: true })}`)
   check(names().join() === 'agent-file-length,nimbus-upstream-leak,tracing-error-format', `the whole tree still fails: ${names()}`)
-  write('AGENTS.md', 'rule\n'.repeat(111))
+  write('AGENTS.md', contract + 'rule\n'.repeat(110))
   git('add', 'AGENTS.md')
   check(names({ staged: true }).join() === 'agent-file-length', `a staged agent file is measured: ${names({ staged: true })}`)
 

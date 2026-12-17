@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs CI's checks for the parts of the repo a commit touches, on the staged files only: other
-# agents' uncommitted edits in this checkout don't count. Skip with `git commit --no-verify`.
+# agents' uncommitted edits in this checkout don't count.
 set -eu
+export PONYTAIL_DEFAULT_MODE=ultra PONYTAIL_MAP_CHARS=6000
 
 staged_files=$(git diff --cached --name-only)
 # A merge brings in commits whose files were checked when they landed. Only a file that differs from
@@ -150,6 +151,14 @@ if touches '^web/'; then
     ln -sfn "$repo/web/node_modules" "$private/web/node_modules"
     (cd "$private/web" && npm run check:docs)
 fi
+
+for worker in cloud relay; do
+    if touches "^$worker/"; then
+        private_copy
+        echo "Checking $worker (clean install, typecheck, test)..."
+        (cd "$private/$worker" && npm ci && npm run typecheck && npm test)
+    fi
+done
 
 if touches '^(private-relay/|docs/reference/fixtures/remote-relay-vectors\.json)'; then
     private_copy

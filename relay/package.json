@@ -4,7 +4,7 @@
   "description": "Codync APNs push relay (Cloudflare Worker)",
   "main": "src/index.ts",
   "scripts": {
-    "deploy": "wrangler deploy",
+    "deploy": "python3 ../tools/release-deploy.py",
     "typecheck": "tsc",
     "test": "node --experimental-strip-types --no-warnings test/ticket.test.ts && node --experimental-strip-types --no-warnings test/push.test.ts && node --experimental-strip-types --no-warnings test/fcm.test.ts"
   },

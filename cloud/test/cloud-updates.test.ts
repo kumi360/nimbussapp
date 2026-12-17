@@ -104,10 +104,10 @@ describe("cloud host updates", () => {
         ["2.27.0", "2.21.0"],
       ].map(([v, m]) => env.DB.prepare("INSERT INTO host_releases(version, min_app) VALUES (?, ?)").bind(v, m)),
     ]);
-    // The tests run with the dev cloud's settings, so on its dev channel.
+    // The test worker has a dedicated release channel.
     const fetch = spyFetch().mockImplementation(async () => Response.json({ version: "2.25.0", minApp: "2.21.0" }));
     await syncReleases(env);
-    expect(String(fetch.mock.calls.at(-1)?.[0])).toBe("https://dev-releases.codync.dev/latest/download/codync-host-compat.json");
+    expect(String(fetch.mock.calls.at(-1)?.[0])).toBe("https://releases.test/latest/download/codync-host-compat.json");
     const { results } = await env.DB.prepare("SELECT version, min_app FROM host_releases ORDER BY version").all();
     expect(results).toEqual([
       { version: "2.24.0", min_app: "2.18.0" },

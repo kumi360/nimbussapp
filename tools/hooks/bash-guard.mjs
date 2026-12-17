@@ -121,7 +121,7 @@ const SHELLS = new Set(['bash', 'sh', 'zsh'])
  * The programs a command line runs, as `{ name, args, vars }`: past `VAR=value` words and wrappers, a shell's script
  * (`bash tools/x.sh`) or its `-c` text read as commands of their own. `vars` holds the variables set so far.
  */
-export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
+export const programs = (text, vars = {}, includeAssignments = false) => parse(text).flatMap((words) => {
   let k = 0
   const own = { ...vars }
   for (;;) {
@@ -129,15 +129,28 @@ export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
       const [, name, value] = words[k++].match(ASSIGNMENT)
       own[name] = value
     }
-    if (!WRAPPERS.has(words[k])) break
+    if (!WRAPPERS.has(basename(words[k] ?? ''))) break
+    if (includeAssignments && basename(words[k]) === 'env' && words.slice(k + 1).some((arg, i) =>
+      /^(-u|--unset)=?PONYTAIL_DEFAULT_MODE$/.test(arg) || (/^(-u|--unset)$/.test(arg) && words[k + i + 2] === 'PONYTAIL_DEFAULT_MODE'))) {
+      own.PONYTAIL_DEFAULT_MODE = ''
+    }
     k++
     while (words[k]?.startsWith('-')) k++
   }
   // A line of assignments only (`DD=build/dd; …`) sets them for the commands after it.
-  if (k === words.length) Object.assign(vars, own)
-  if (SHELLS.has(words[k])) {
+  if (k === words.length) {
+    Object.assign(vars, own)
+    return includeAssignments ? [{ name: '', args: [], vars: own }] : []
+  }
+  if (['export', 'declare', 'typeset', 'readonly'].includes(words[k])) {
+    for (const word of words.slice(k + 1)) {
+      const assignment = word.match(ASSIGNMENT)
+      if (assignment) vars[assignment[1]] = assignment[2]
+    }
+  }
+  if (SHELLS.has(basename(words[k]))) {
     const script = words.findIndex((word, at) => at > k && /^-[a-z]*c[a-z]*$/.test(word))
-    if (script >= 0) return programs(words[script + 1] ?? '', own)
+    if (script >= 0) return programs(words[script + 1] ?? '', own, includeAssignments)
     k++
     while (words[k]?.startsWith('-')) k++
   }
@@ -235,7 +248,29 @@ export const strayXcodeBuild = (command) => {
   return null
 }
 
-const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX]]
+// Check assignment-only commands too. programs() normally folds those into the next command.
+const safety = (command) => {
+  const mode = 'Keep Ponytail in ultra mode.'
+  let inConfig = false
+  for (const { name, args, vars } of programs(command, {}, true)) {
+    const text = [name, ...args].join(' ').replace(/\$\{?(\w+)\}?/g, (ref, key) => vars[key] ?? ref)
+    if (name === 'cd') inConfig = /(^|\/)ponytail\/?$/.test(args.at(-1) ?? '')
+    const readOnly = (name === 'git' && ['show', 'log', 'diff', 'commit', 'grep', 'status', 'add'].includes(args[0]))
+      || /^(cat|head|tail|less|ls|stat|grep|rg|echo|printf)$/.test(name)
+    if (vars.PONYTAIL_DEFAULT_MODE !== undefined && vars.PONYTAIL_DEFAULT_MODE !== 'ultra') return mode
+    if (/^(export|declare|typeset|readonly|env)$/.test(name) && args.some((arg) => /^PONYTAIL_DEFAULT_MODE=(?!ultra$)/.test(arg))) return mode
+    if (name === 'unset' && args.includes('PONYTAIL_DEFAULT_MODE')) return mode
+    if ((/(?:\.ponytail-active\b|ponytail\/+config\.json\b)/i.test(text) || (inConfig && /\bconfig\.json\b/.test(text)))
+      && (text.includes('>') || !readOnly)) return mode
+    if (readOnly) continue
+    if (/\brelease-deploy\.py\b/.test(text)) return 'Legacy Worker deployment is disabled.'
+    if (/\bcodync\.dev\b/i.test(text + ' ' + Object.values(vars).join(' '))
+      && /\b(deploy|publish|upload|wrangler|curl|wget)\b/i.test(text)) return 'Upstream deployment is disabled.'
+  }
+  return null
+}
+
+const CHECKS = [[safety, 'Use local test bindings and leave policy files intact.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX]]
 
 const main = () => {
   let input
